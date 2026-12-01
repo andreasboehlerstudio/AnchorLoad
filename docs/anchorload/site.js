@@ -12,8 +12,8 @@ const galleries = {
     en: ["See active and completed tasks in the downloads view. Search and filters help you narrow the list.", "Downloads view with locally transferred sample files"]
   },
   aufnahme: {
-    de: ["Die integrierte Musikaufnahme nutzt Spytify. Das Fenster führt zur Aufnahme des eigenen Windows-Audios.", "AnchorLoad mit integrierter Musikaufnahme"],
-    en: ["The integrated music recorder uses Spytify. Open it from AnchorLoad to record audio playing on your Windows system.", "AnchorLoad with its integrated music recorder"]
+    de: ["Spiele Musik in der Spotify-App auf deinem Windows-Gerät ab. Mit der integrierten Spytify-Aufnahme kannst du die lokale Wiedergabe als Audiodatei speichern.", "AnchorLoad mit integrierter Musikaufnahme"],
+    en: ["Play music in the Spotify app on your Windows device. The integrated Spytify recorder can save that local playback as an audio file.", "AnchorLoad with its integrated music recorder"]
   }
 };
 
