@@ -44,21 +44,17 @@ def loadTranslators(application: Application) -> None:
 
 
 def setupThemeColor(application: Application) -> None:
-    import sys
-    from PySide6.QtGui import QPalette
-    from qfluentwidgets import setThemeColor
+    from PySide6.QtGui import QColor
+    from qfluentwidgets import qconfig, isDarkTheme, setThemeColor
     from app.config.cfg import cfg
 
-    # Issue #1054
-    role = QPalette.ColorRole.Highlight if sys.platform == "win32" else QPalette.ColorRole.Accent
-
-    def refresh() -> None:
-        color = application.palette().color(QPalette.ColorGroup.Active, role)
+    def refresh(*_) -> None:
+        color = QColor("#FF896C" if isDarkTheme() else "#B64029")
         if color != cfg.themeColor.value:
             setThemeColor(color, save=False)
 
     refresh()
-    application.systemPaletteChanged.connect(refresh)
+    qconfig.themeChangedFinished.connect(refresh)
 
 
 def createEngine(application: Application) -> Engine:
@@ -84,24 +80,11 @@ def createEngine(application: Application) -> Engine:
                   deleteRecoverably)
 
 
-def deleteBackupDir() -> None:
-    import shutil
-    from app.config.paths import APP_DIR
-
-    if "__compiled__" not in globals():
-        return
-    backupDir = APP_DIR.parent / f"{APP_DIR.name}_backup"
-    if backupDir.is_dir():
-        shutil.rmtree(backupDir, ignore_errors=True)
-
-
 def loadPacks(featureService: FeatureService, coroutineRunner: CoroutineRunner, speedMeter: SpeedMeter) -> None:
     from app.models.pack import PackServices
-    from app.services.update_service import installPendingPacks
     from app.config.paths import FEATURES_DIR, SEED_FEATURES_DIR
     from app.loader import seedPacks
 
-    installPendingPacks(FEATURES_DIR)
     seedPacks(SEED_FEATURES_DIR, FEATURES_DIR)
 
     services = PackServices(

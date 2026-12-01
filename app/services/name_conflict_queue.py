@@ -28,6 +28,7 @@ class NameConflict:
 
 class NameConflictQueue:
     conflictChanged = Signal(object)
+    taskDeclined = Signal(object, str)
 
     def __init__(self, probeConflict: Callable[[Task], Path | None], add: Callable[..., bool],
                  post: Callable[..., None]):
@@ -57,11 +58,13 @@ class NameConflictQueue:
                 self._add(task, choice=choice)
             except TaskError as e:
                 logger.warning("无法加入 {}：{}", task.name, e)
+                self.taskDeclined.emit(task, "failed")
         self._refresh()
 
     def cancel(self, taskId: str) -> None:
         if self._conflict is None or self._conflict.task.taskId != taskId:
             return
+        self.taskDeclined.emit(self._conflict.task, "cancelled")
         self._refresh()
 
     def _refresh(self) -> None:

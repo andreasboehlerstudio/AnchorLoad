@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from app.config.cfg import cfg, currentHeaders, currentOutputFolder
-from app.config.constants import VERSION
+from app.config.constants import APP_VERSION
 from app.models.task import Task, TaskError, TaskOptions, TaskStatus, toTaskError
 from app.platform.instance import Invocation, Reply
 from app.platform.url_scheme import isLaunchUri, isWakeUri
@@ -56,15 +56,15 @@ class CommandParser(ArgumentParser):
 
 
 def buildParser() -> CommandParser:
-    parser = CommandParser(prog="ghd", description="Control Ghost Downloader from the terminal. "
+    parser = CommandParser(prog="ghd", description="Control AnchorLoad from the terminal. "
                                                    "Starts it in the background if it is not running.",
                            epilog=OUTPUT_CONTRACT, formatter_class=RawDescriptionHelpFormatter)
-    parser.add_argument("--version", action="version", version=f"ghd (Ghost Downloader) {VERSION}")
+    parser.add_argument("--version", action="version", version=f"ghd (AnchorLoad) {APP_VERSION}")
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
 
     add = commands.add_parser("add", help="add tasks and start them; prints task IDs")
     add.add_argument("urls", nargs="+", metavar="url", help="URL, magnet/ed2k link, or local file such as a .torrent")
-    add.add_argument("-o", "--folder", help="output folder (default: the folder set in Ghost Downloader)")
+    add.add_argument("-o", "--folder", help="output folder (default: the folder set in AnchorLoad)")
     add.add_argument("--name", help="file name; only with a single URL")
     add.add_argument("--select", metavar="INDEXES",
                      help="comma-separated file indexes from probe, e.g. 0,3,5; only with a single URL "

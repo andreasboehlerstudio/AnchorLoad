@@ -16,7 +16,8 @@ from wreq import HeaderMap
 
 from app.client import buildClient, toEmulation
 from app.config.cfg import cfg
-from app.models.task import Task, TaskError, TaskStep, TaskStatus, SpecialFileSize
+from app.models.task import Task, TaskError, TaskOptions, TaskStep, TaskStatus, SpecialFileSize
+from app.hafen.renewal import EXPIRED_STATUS, entity_origin, probe_transfer, resolve_saved, strong_tag, validate_replacement
 from app.platform.file_writer import FileWriter
 
 STREAM_READ_TIMEOUT = 30
@@ -60,6 +61,7 @@ class HttpSubworker:
 @dataclass(kw_only=True, eq=False)
 class HttpTask(Task):
     packId: str = "http"
+    providerName: str = ""
     canEdit = True
 
     def relink(self, newTask: Task) -> None:
@@ -86,6 +88,7 @@ class HttpTask(Task):
         new.progress, new.receivedBytes = old.progress, old.receivedBytes
         new._bindTask(self)
         self.url = newTask.url
+        self.providerName = getattr(newTask, "providerName", "")
         self.packId = "github" if newTask.packId == "github" or type(new) is not HttpTaskStep else "http"
         self.steps[0] = new
         self.updateStatus()
@@ -102,6 +105,9 @@ class HttpTaskStep(TaskStep):
     canUseRangeRequests: bool = False
     httpByteOffset: int = 0
     lastModified: str = ""
+    entityTag: str = ""
+    entityOrigin: str = ""
+    requireEntityTag: bool = False
     filePath: str = ""
     isAccelerated: bool = False
     isFinishing: bool = field(default=False, init=False, repr=False)
@@ -306,7 +312,7 @@ class HttpTaskStep(TaskStep):
         if self.canUseRangeRequests and self.fileSize == SpecialFileSize.UNKNOWN:
             badRangeCount = 0
             while True:
-                client = buildClient(emulation=self._emulation, userAgent=self.userAgent or None, readTimeout=STREAM_READ_TIMEOUT)
+                client = self._transferClient()
                 try:
                     httpPos = self.httpByteOffset + subworker.position
                     headers = {**self._effectiveHeaders, "range": f"bytes={httpPos}-", "accept-encoding": "identity"}
@@ -315,6 +321,7 @@ class HttpTaskStep(TaskStep):
                         status = response.status.as_int()
                         if status in PERMANENT_STATUS or response.headers.contains_key("cf-mitigated"):
                             raise PermanentDownloadError(status)
+                        self._checkEntity(response, status)
                         if status == 200:
                             if not subworker.receivedBytes:
                                 raise RangeNotSupportedError()
@@ -343,20 +350,21 @@ class HttpTaskStep(TaskStep):
                 except Exception as e:
                     if isinstance(e, OSError) and e.errno in FATAL_IO_ERRNO:
                         raise
-                    logger.opt(exception=e).error("下载分片失败，将在 5 秒后重试 {}", self.outputPath)
+                    self._logRetry(e)
                     await asyncio.sleep(5)
                 finally:
                     client.close()
 
         elif not self.canUseRangeRequests:
             while True:
-                client = buildClient(emulation=self._emulation, userAgent=self.userAgent or None, readTimeout=STREAM_READ_TIMEOUT)
+                client = self._transferClient()
                 try:
                     response = await client.get(self._effectiveUrl, headers=dict(self._effectiveHeaders))
                     try:
                         status = response.status.as_int()
                         if status in PERMANENT_STATUS or response.headers.contains_key("cf-mitigated"):
                             raise PermanentDownloadError(status)
+                        self._checkEntity(response, status)
                         if status != 200:
                             raise Exception(f"服务器返回了异常状态码：{status}")
                         await writer.truncate(0)
@@ -376,7 +384,7 @@ class HttpTaskStep(TaskStep):
                     return
                 except CancelledError:
                     raise
-                except PermanentDownloadError:
+                except (PermanentDownloadError, TaskError):
                     raise
                 except Exception as e:
                     if isinstance(e, OSError) and e.errno in FATAL_IO_ERRNO:
@@ -386,8 +394,9 @@ class HttpTaskStep(TaskStep):
                         return
                     if subworker.receivedBytes > 0:
                         await writer.truncate(subworker.receivedBytes)
-                        raise TaskError("连接已中断，已下载的内容已保留（{detail}）", detail=str(e) or type(e).__name__) from e
-                    logger.opt(exception=e).error("下载分片失败，将在 5 秒后重试 {}", self.outputPath)
+                        detail = type(e).__name__ if getattr(self.task, "providerName", "") else str(e) or type(e).__name__
+                        raise TaskError("连接已中断，已下载的内容已保留（{detail}）", detail=detail) from None
+                    self._logRetry(e)
                     await asyncio.sleep(5)
                 finally:
                     client.close()
@@ -403,7 +412,7 @@ class HttpTaskStep(TaskStep):
                     self.subworkers.remove(right)
                 if subworker.position > subworker.end:
                     break
-                client = buildClient(emulation=self._emulation, userAgent=self.userAgent or None, readTimeout=STREAM_READ_TIMEOUT)
+                client = self._transferClient()
                 try:
                     # https://github.com/XiaoYouChR/Ghost-Downloader-3/issues/888
                     shouldConfirmFileSize = isinstance(self.task, HttpTask) and self.subworkers == [subworker] and subworker.position == 0
@@ -421,6 +430,7 @@ class HttpTaskStep(TaskStep):
                         status = response.status.as_int()
                         if status in PERMANENT_STATUS or response.headers.contains_key("cf-mitigated"):
                             raise PermanentDownloadError(status)
+                        self._checkEntity(response, status)
                         if shouldConfirmFileSize:
                             if status != 200:
                                 raise Exception(f"服务器返回了异常状态码：{status}")
@@ -502,18 +512,59 @@ class HttpTaskStep(TaskStep):
                     if not self.canUseRangeRequests:
                         if subworker.receivedBytes > 0:
                             await writer.truncate(subworker.position)
-                            raise TaskError("连接已中断，已下载的内容已保留（{detail}）", detail=str(e) or type(e).__name__) from e
+                            detail = type(e).__name__ if getattr(self.task, "providerName", "") else str(e) or type(e).__name__
+                            raise TaskError("连接已中断，已下载的内容已保留（{detail}）", detail=detail) from None
                         raise RangeNotSupportedError() from e
                     # 服务器限流时仅拒绝新连接，尚未收到数据的分片留待左侧分片并入
                     if not subworker.receivedBytes and self.subworkers[0] is not subworker:
-                        logger.info("分片请求失败，留待左侧分片并入 {}: {}", self.outputPath, e)
+                        logger.info("分片请求失败，留待左侧分片并入 {}: {}", self.outputPath, type(e).__name__)
                         return
-                    logger.opt(exception=e).error("下载分片失败，将在 5 秒后重试 {}", self.outputPath)
+                    self._logRetry(e)
                     await asyncio.sleep(5)
                 finally:
                     client.close()
 
             self._reassignSubworker()
+
+    def _logRetry(self, error):
+        if getattr(self.task, "providerName", ""):
+            logger.warning("Hoster-Verbindung wird erneut versucht ({})", type(error).__name__)
+        else:
+            logger.opt(exception=error).error("下载分片失败，将在 5 秒后重试 {}", self.outputPath)
+
+    def _transferClient(self):
+        return buildClient(emulation=self._emulation, userAgent=self.userAgent or None, readTimeout=STREAM_READ_TIMEOUT,
+                           shouldVerifySsl=True if getattr(self.task, "providerName", "") else None)
+
+    def _checkEntity(self, response, status):
+        if not getattr(self.task, "providerName", ""):
+            return
+        if status == 412:
+            raise TaskError("Der Downloadserver hat eine andere Dateiversion gemeldet.")
+        if (self.requireEntityTag or strong_tag(self.entityTag)) and status in {200, 206}:
+            tag = bytes(response.headers.get("etag") or b"").decode("latin-1")
+            if tag != self.entityTag or entity_origin(str(response.url)) != self.entityOrigin:
+                raise TaskError("Die Dateiversion hat sich geändert. Der Teildownload bleibt erhalten.")
+
+    async def _renewTransfer(self):
+        task = self.task
+        url = await asyncio.to_thread(resolve_saved, task.providerName, task.url)
+        options = TaskOptions(url=url, providerName=task.providerName, headers=dict(self.headers),
+                              clientProfile=self.clientProfile, userAgent=self.userAgent)
+        replacement = await probe_transfer(options)
+        partial = any(sw.receivedBytes for sw in self.subworkers)
+        validate_replacement(self, replacement, partial)
+        self.url = self._effectiveUrl = url
+        self.entityTag, self.entityOrigin = replacement.entityTag, replacement.entityOrigin
+        self.lastModified = replacement.lastModified
+        self.requireEntityTag = bool(partial)
+        self._effectiveHeaders.pop("if-match", None)
+        if strong_tag(self.entityTag):
+            self._effectiveHeaders["if-match"] = self.entityTag
+        if not partial:
+            self.fileSize = task.fileSize = replacement.fileSize
+            self.canUseRangeRequests = replacement.canUseRangeRequests
+            self.subworkers = self._buildSubworkers()
 
     async def run(
         self,
@@ -527,12 +578,15 @@ class HttpTaskStep(TaskStep):
         shouldDeleteRecord = False
 
         self._effectiveHeaders = {**self.headers}
+        if getattr(self.task, "providerName", "") and strong_tag(self.entityTag):
+            self._effectiveHeaders["if-match"] = self.entityTag
         if self.userAgent and not any(k.lower() == "user-agent" for k in self.headers):
             self._effectiveHeaders["user-agent"] = self.userAgent
 
         self._emulation = toEmulation(self.clientProfile or cfg.clientProfile.value, "")
         self._effectiveUrl = self.url
         self.isFinishing = False
+        renewed = False
 
         self.subworkers = self._loadRecord() if self.canUseRangeRequests else []
         isResuming = bool(self.subworkers)
@@ -572,6 +626,13 @@ class HttpTaskStep(TaskStep):
                         self.setStatus(TaskStatus.PAUSED)
                         raise
                     except ExceptionGroup as eg:
+                        if (not renewed and getattr(self.task, "providerName", "") and
+                            all(isinstance(exc, PermanentDownloadError) and exc.status in EXPIRED_STATUS
+                                for exc in eg.exceptions)):
+                            renewed = True
+                            await self._renewTransfer()
+                            isResuming = any(sw.receivedBytes for sw in self.subworkers)
+                            continue
                         for exc in eg.exceptions:
                             if isinstance(exc, PermanentDownloadError):
                                 raise TaskError("服务器返回了错误（{status}）", status=exc.status) from eg
@@ -580,6 +641,8 @@ class HttpTaskStep(TaskStep):
                             if isinstance(exc, TaskError):
                                 raise exc from eg
                         if any(isinstance(e, RangeNotSupportedError) for e in eg.exceptions):
+                            if self.requireEntityTag and any(sw.receivedBytes for sw in self.subworkers):
+                                raise TaskError("Der Ersatzserver unterstützt die Fortsetzung nicht.") from None
                             if isResuming:
                                 # https://github.com/XiaoYouChR/Ghost-Downloader-3/issues/377
                                 logger.warning("续传的范围对不上，重新下载 {}", self.outputPath)

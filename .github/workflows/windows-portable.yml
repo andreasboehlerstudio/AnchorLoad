@@ -1,0 +1,32 @@
+name: Build AnchorLoad for Windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: astral-sh/setup-uv@v6
+      - name: Fetch the pinned hoster components
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.1.0 --repo andreasboehlerstudio/AnchorLoad --pattern jd-engine.zip --pattern temurin-jre.zip --dir pinned
+      - name: Build the portable application
+        shell: powershell
+        run: .\build-anchorload\build_windows.ps1 -Components pinned
+      - name: Archive the application
+        shell: pwsh
+        run: |
+          $app = '.anchorload-build/AnchorLoad'
+          python build-anchorload/archive.py static $app AnchorLoad-Windows-x64.zip
+          python build-anchorload/archive.py release $app AnchorLoad-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AnchorLoad-Windows-x64
+          path: AnchorLoad-Windows-x64.zip

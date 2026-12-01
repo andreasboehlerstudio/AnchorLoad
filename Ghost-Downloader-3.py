@@ -4,10 +4,12 @@ import gc
 import os
 import sys
 import traceback
-from contextlib import suppress
 from typing import TYPE_CHECKING
 
 from app.config.paths import APP_DATA_DIR
+from pathlib import Path
+
+ICON = Path(__file__).resolve().parent / "app" / "hafen" / "hafen.ico"
 
 if TYPE_CHECKING:
     from app.platform.application import Application
@@ -24,11 +26,11 @@ def _exceptionHook(exceptionType, value, tb):
 
 def setupEnvironment() -> None:
     from loguru import logger
-    logger.add(f"{APP_DATA_DIR}/GhostDownloader.log", rotation="512 KB", retention=5)
+    logger.add(f"{APP_DATA_DIR}/AnchorLoad.log", rotation="512 KB", retention=5, diagnose=False)
     sys.excepthook = _exceptionHook
 
     from app.config.cfg import cfg
-    from app.config.constants import VERSION
+    from app.config.constants import APP_VERSION, VERSION
     from app.platform.hidden_subprocess import setupHiddenSubprocess
     from qfluentwidgets import qconfig
 
@@ -57,7 +59,7 @@ def setupEnvironment() -> None:
         font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
         QApplication.setFont(font)
 
-    logger.info("Ghost Downloader v{} launched", VERSION)
+    logger.info("AnchorLoad {} (Ghost engine {}) launched", APP_VERSION, VERSION)
 
 
 def startApp(application: Application, primaryInstance: PrimaryInstance, isSilent: bool = False) -> None:
@@ -68,7 +70,7 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
     from app.signal_bus import signalBus
     from app.services.port_listener import ListenStatus
     from app.services.update_service import UpdateService
-    from app.startup import loadResources, setupThemeColor, createEngine, deleteBackupDir, loadPacks, checkUpdateAtStartup
+    from app.startup import loadResources, setupThemeColor, createEngine, loadPacks, checkUpdateAtStartup
 
     def exceptionHook(exceptionType, value, tb):
         _exceptionHook(exceptionType, value, tb)
@@ -171,7 +173,6 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
 
         loadPacks(featureService, coroutineRunner, speedMeter)
         engine.start()
-        deleteBackupDir()
 
         oobe = OobeWindow(browserService, engine.browserListener, coroutineRunner, featureService, engine.runtimeStatusService)
         def onOobePairRequestChanged(request):
@@ -195,12 +196,10 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
     elif isSilent:
         loadPacks(featureService, coroutineRunner, speedMeter)
         engine.start()
-        deleteBackupDir()
     elif sys.platform == "darwin":
         loadPacks(featureService, coroutineRunner, speedMeter)
         show()
         engine.start()
-        deleteBackupDir()
     else:
         from qfluentwidgets import SplashScreen
         createWindow()
@@ -212,7 +211,6 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
         loadPacks(featureService, coroutineRunner, speedMeter)
         window.setupPacks()
         engine.start()
-        deleteBackupDir()
 
         splash.finish()
 
@@ -238,7 +236,7 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
         setupDock(speedMeter, taskService)
     else:
         from app.view.shell.tray import SystemTrayIcon
-        tray = SystemTrayIcon(taskService, speedMeter, show, QIcon(":/image/logo.png"), parent=application)
+        tray = SystemTrayIcon(taskService, speedMeter, show, QIcon(str(ICON)), parent=application)
         tray.show()
     if sys.platform == "linux":
         from app.platform.taskbar import setLauncherProgress
@@ -281,31 +279,19 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
     def onUpdateChanged(info):
         if info.targetId == "app" and info.state == UpdateState.AVAILABLE:
             show().onUpdateAvailable(info)
-        elif info.targetId != "app" and info.state == UpdateState.AVAILABLE:
-            updateService.download(info.targetId)
-        elif info.targetId != "app" and info.state == UpdateState.READY:
-            if window is not None:
-                window.showPackUpdateReady(info.label)
     updateService.changed.connect(onUpdateChanged)
     checkUpdateAtStartup(updateService)
 
-    def onTerminated() -> None:
-        with suppress(RuntimeError):
-            application.aboutToQuit.disconnect(updateService.apply)
-
     application.aboutToQuit.connect(notifier.close)
     application.aboutToQuit.connect(engine.stop)
-    application.aboutToQuit.connect(updateService.apply)
     application.aboutToQuit.connect(coroutineRunner.stop)
-    application.terminated.connect(onTerminated)
     if sys.platform == "win32":
         from app.platform.windows import ShutdownListener
         shutdownListener = ShutdownListener(
             application.translate("Shutdown", "正在保存任务进度"),
-            icon=QIcon(":/image/logo.png"),
+            icon=QIcon(str(ICON)),
         )
         application.shutdownListener = shutdownListener
-        shutdownListener.triggered.connect(onTerminated)
         application.aboutToQuit.connect(shutdownListener.close)
 
     from app.cli import Cli
@@ -327,6 +313,10 @@ if __name__ == "__main__":
 
     setupEnvironment()
     app = Application(sys.argv)
+    app.setApplicationName("AnchorLoad")
+    from app.config.constants import APP_VERSION
+    app.setApplicationVersion(APP_VERSION)
+    app.setApplicationDisplayName("AnchorLoad")
     primaryInstance = instance.open(app, argv, os.getcwd())
     if primaryInstance is None:
         sys.exit(0)

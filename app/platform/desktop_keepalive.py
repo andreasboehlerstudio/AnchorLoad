@@ -115,7 +115,7 @@ else:
                   Q_ARG("uint", INHIBIT_SUSPEND)), "Uninhibit"),
                 ("org.freedesktop.PowerManagement", "/org/freedesktop/PowerManagement/Inhibit",
                  "org.freedesktop.PowerManagement.Inhibit",
-                 (Q_ARG("QString", "Ghost Downloader"), Q_ARG("QString", "Active download")), "UnInhibit"),
+                 (Q_ARG("QString", "AnchorLoad"), Q_ARG("QString", "Active download")), "UnInhibit"),
             ):
                 if not busIface.isServiceRegistered(service).value():
                     continue
@@ -141,7 +141,7 @@ else:
             "org.freedesktop.login1", "/org/freedesktop/login1",
             "org.freedesktop.login1.Manager", QDBusConnection.systemBus(),
         )
-        reply = iface.call("Inhibit", "idle", "Ghost Downloader", "Active download", "block")
+        reply = iface.call("Inhibit", "idle", "AnchorLoad", "Active download", "block")
         if reply.type() == reply.MessageType.ReplyMessage:
             fd = reply.arguments()[0]
             if isinstance(fd, QDBusUnixFileDescriptor) and fd.isValid():

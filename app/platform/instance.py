@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from app.platform.application import Application
 
 USER_ID = getpass.getuser() if sys.platform == "win32" else str(os.getuid())
-INSTANCE_NAME = f"GhostDownloader-{USER_ID}"
+INSTANCE_NAME = f"AnchorLoad-{USER_ID}"
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ class Invocation:
 
 
 UNAVAILABLE = Reply(json.dumps({"error": {"code": "instanceUnavailable",
-                                          "message": "Ghost Downloader did not reply. Check GhostDownloader.log."}}), 1)
+                                          "message": "AnchorLoad did not reply. Check AnchorLoad.log."}}), 1)
 
 
 def toTerminal(output: str) -> str:

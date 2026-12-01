@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 from shutil import disk_usage
 from collections.abc import Callable
@@ -11,12 +12,14 @@ from enum import StrEnum
 from shutil import move
 
 from loguru import logger
+from PySide6.QtCore import QTimer
 
 from app.config.cfg import cfg, saveLastOutputFolder
 from app.config.paths import APP_DATA_DIR
 from app.platform.filesystem import deletePath, isExisting, splitStemExt
 from app.checksum import toChecksum
 from app.models.task import Task, TaskError, TaskOptions, TaskStatus, deletePlaceholder
+from app.hafen.host_rules import HostRules
 from app.signal import Signal
 from typing import TYPE_CHECKING
 
@@ -266,12 +269,16 @@ class TaskQueue:
     def runningIds(self) -> list[str]:
         return list(self._running)
 
-    def nextWaiting(self) -> str | None:
-        return self._waiting.pop(0) if self._waiting else None
+    def nextWaiting(self, eligible=None) -> str | None:
+        for index, task_id in enumerate(self._waiting):
+            if eligible is None or eligible(task_id):
+                return self._waiting.pop(index)
+        return None
 
 
 class TaskService:
     taskAdded = Signal(object)
+    taskQueued = Signal(object)
     taskRemoved = Signal(str)
     taskStarted = Signal(object)
     taskPaused = Signal(object)
@@ -307,6 +314,10 @@ class TaskService:
         self._speedMeter = speedMeter
         self._store = TaskStore(deleteRecoverably)
         self._queue = TaskQueue()
+        self._windowHolding = set()
+        self._windowTimer = QTimer()
+        self._windowTimer.setInterval(5000)
+        self._windowTimer.timeout.connect(self._pump)
         self._seeding: dict[str, str] = {}
         self._checksums: dict[str, ChecksumWork] = {}
         self._fileWatcher = fileWatcher
@@ -315,6 +326,7 @@ class TaskService:
         self._flushWorkId: str | None = None
 
         cfg.maxTaskNum.valueChanged.connect(self._rebalance)
+        cfg.hostRules.valueChanged.connect(self._onHostRulesChanged)
         cfg.shouldRemoveMissingTasks.valueChanged.connect(self._onShouldRemoveMissingTasksChanged)
 
     @property
@@ -377,7 +389,7 @@ class TaskService:
         return self._store.probeConflict(task, folder)
 
     def start(self, task: Task) -> None:
-        if self._queue.isRunning(task.taskId) or self._queue.isWaiting(task.taskId):
+        if self._queue.isRunning(task.taskId) or self._queue.isWaiting(task.taskId) or task.taskId in self._windowHolding:
             return
         self._schedule(task)
 
@@ -551,6 +563,8 @@ class TaskService:
             self.removeMissing()
 
     def stop(self) -> None:
+        self._windowTimer.stop()
+        cfg.hostRules.valueChanged.disconnect(self._onHostRulesChanged)
         cfg.maxTaskNum.valueChanged.disconnect(self._rebalance)
         cfg.shouldRemoveMissingTasks.valueChanged.disconnect(self._onShouldRemoveMissingTasksChanged)
 
@@ -584,6 +598,7 @@ class TaskService:
     def _schedule(self, task: Task) -> None:
         task.setStatus(TaskStatus.WAITING)
         self._queue.wait(task.taskId)
+        self.taskQueued.emit(task)
         self._pump()
 
     def _dispatch(self, task: Task) -> None:
@@ -639,7 +654,9 @@ class TaskService:
         del self._checksums[task.taskId]
         self.checksumStopped.emit(task, TaskError("无法读取文件：{detail}", detail=str(error)))
 
-    def _cancelWork(self, task: Task, finished: Callable = None) -> None:
+    def _cancelWork(self, task: Task, finished: Callable = None, *, windowHold=False) -> None:
+        if not windowHold:
+            self._windowHolding.discard(task.taskId)
         workId = self._queue.workIdOf(task.taskId) or self._seeding.pop(task.taskId, None)
         self._queue.cancel(task.taskId)
         if task.isSeeding:
@@ -659,14 +676,46 @@ class TaskService:
                 self._queue.wait(taskId)
         self._pump()
 
+    def _onHostRulesChanged(self, *_):
+        self._pump()
+
+    def _holdForWindow(self, task):
+        self._windowHolding.add(task.taskId)
+        def stopped():
+            if task.taskId in self._windowHolding:
+                self._windowHolding.remove(task.taskId)
+                if self._store.taskById(task.taskId) is task and task.status != TaskStatus.COMPLETED:
+                    self._schedule(task)
+                    self._flushSoon()
+        self._cancelWork(task, finished=stopped, windowHold=True)
+
     def _pump(self) -> None:
-        while self._queue.runningCount() < cfg.maxTaskNum.value:
-            taskId = self._queue.nextWaiting()
+        rules = HostRules.load(cfg.hostRules.value)
+        open_now = rules.is_open()
+        running = [self._store.taskById(key) for key in self._queue.runningIds()]
+        if not open_now:
+            for task in running:
+                if task is not None and task.canPause and self._queue.isRunning(task.taskId):
+                    self._holdForWindow(task)
+        counts = Counter(rules.host(task.url) for task in running if task is not None)
+        def eligible(key):
+            task = self._store.taskById(key)
+            host = rules.host(task.url) if task is not None else ""
+            limit = rules.overrides.get(host, rules.limit)
+            return not host or not limit or counts[host] < limit
+        while open_now and self._queue.runningCount() < cfg.maxTaskNum.value:
+            taskId = self._queue.nextWaiting(eligible if rules.limit or rules.overrides else None)
             if taskId is None:
                 break
             task = self._store.taskById(taskId)
             if task is not None:
                 self._dispatch(task)
+                counts[rules.host(task.url)] += 1
+        if rules.window and (self._queue.runningCount() or self._queue.waitingOrder() or self._windowHolding):
+            if not self._windowTimer.isActive():
+                self._windowTimer.start()
+        else:
+            self._windowTimer.stop()
         self._refreshSpeedMeter()
         self.runningChanged.emit(self._queue.runningCount() > 0)
 
@@ -685,7 +734,7 @@ class TaskService:
         if task.status == TaskStatus.COMPLETED and task.canSeed and task.shouldSeed:
             self._seed(task)
         self._pump()
-        if self._queue.runningCount() == 0:
+        if not (self._queue.runningCount() or self._queue.waitingOrder() or self._windowHolding):
             self.tasksAllCompleted.emit()
 
     def _onRunFailed(self, task: Task, error: Exception) -> None:
@@ -693,7 +742,7 @@ class TaskService:
         self._flushSoon()
         self.taskFailed.emit(task)
         self._pump()
-        if self._queue.runningCount() == 0:
+        if not (self._queue.runningCount() or self._queue.waitingOrder() or self._windowHolding):
             self.tasksAllCompleted.emit()
 
     def _watchFile(self, task: Task) -> None:

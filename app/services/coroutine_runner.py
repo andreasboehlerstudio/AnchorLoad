@@ -57,7 +57,11 @@ class CoroutineRunner:
             except asyncio.CancelledError:
                 return
             except Exception as e:
-                logger.opt(exception=e).error("async work failed: {}", workId)
+                from app.models.task import TaskError
+                if isinstance(e, TaskError):
+                    logger.warning("Auftrag fehlgeschlagen ({})", workId)
+                else:
+                    logger.opt(exception=e).error("async work failed: {}", workId)
                 error = e
             finally:
                 self._running.pop(workId, None)

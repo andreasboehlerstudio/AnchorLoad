@@ -25,10 +25,10 @@ def _setWindows(enabled: bool) -> None:
         0, winreg.KEY_WRITE,
     )
     if enabled:
-        winreg.SetValueEx(key, "GhostDownloader", 0, winreg.REG_SZ, f'"{EXECUTABLE_PATH}" --silence')
+        winreg.SetValueEx(key, "AnchorLoad", 0, winreg.REG_SZ, f'"{EXECUTABLE_PATH}" --silence')
     else:
         try:
-            winreg.DeleteValue(key, "GhostDownloader")
+            winreg.DeleteValue(key, "AnchorLoad")
         except FileNotFoundError:
             pass
     winreg.CloseKey(key)
@@ -69,7 +69,7 @@ def _setLinux(enabled: bool) -> None:
         desktopFile.write_text(
             "[Desktop Entry]\n"
             "Type=Application\n"
-            "Name=Ghost Downloader\n"
+            "Name=AnchorLoad\n"
             "Comment=The only downloader you need\n"
             f'Exec="{EXECUTABLE_PATH}" --silence\n'
             "Icon=ghost-downloader\n"

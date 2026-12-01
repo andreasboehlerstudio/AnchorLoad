@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QSize, QThread, QTimer, QUrl
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QDesktopServices, QKeySequence, QPainter
-from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QHBoxLayout, QSplitter, QVBoxLayout, QWidget
 from qfluentwidgets import (
     Action, CaptionLabel, CheckableMenu, CommandBarView, DropDownToolButton,
     FluentIcon, Flyout, FlyoutView, IconWidget, InfoBar, InfoBarPosition, MenuIndicatorType, PushButton,
@@ -19,6 +19,7 @@ from app.view.components.scroll_area import FastScrollArea, PAGE_MARGIN
 
 from app.config.cfg import cfg
 from app.format import toReadableSize
+from app.hafen.hoster_queue_view import HosterQueueView
 from app.i18n import toLocalizedError
 from app.models.task import TaskError, TaskStatus
 from app.platform.filesystem import isExisting
@@ -277,7 +278,15 @@ class TaskPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.toolBar)
-        layout.addWidget(self.scrollArea)
+        sections = QSplitter(Qt.Orientation.Vertical, self)
+        sections.setChildrenCollapsible(False)
+        sections.addWidget(self.scrollArea)
+        self.hosterQueue = HosterQueueView(self)
+        sections.addWidget(self.hosterQueue)
+        sections.setStretchFactor(0, 2)
+        sections.setStretchFactor(1, 1)
+        layout.addWidget(sections, 1)
+        self.hosterQueue.rowsVisibleChanged.connect(self._refreshList)
 
     def _bind(self) -> None:
         self._taskService.taskAdded.connect(self._onTaskAdded, owner=self)
@@ -347,6 +356,7 @@ class TaskPage(QWidget):
 
     def setFilterMode(self, mode: FilterMode) -> None:
         self._filterMode = mode
+        self.hosterQueue.setFilter(self._searchText, mode)
         self._refreshList()
 
     def setCategoryFilter(self, categoryId: str) -> None:
@@ -367,13 +377,16 @@ class TaskPage(QWidget):
 
     def setSearchText(self, text: str) -> None:
         self._searchText = text
+        self.hosterQueue.setFilter(text, self._filterMode)
         self._refreshList()
 
     def startAll(self) -> None:
         self._taskService.startAll()
+        self.hosterQueue.commandAll("start")
 
     def pauseAll(self) -> None:
         self._taskService.pauseAll()
+        self.hosterQueue.commandAll("pause")
 
     def selectAll(self) -> None:
         self._selectedIds.update(self._displayOrder)
@@ -660,7 +673,8 @@ class TaskPage(QWidget):
         self._bandSelector.setItemCount(count)
         self._refreshViewport()
 
-        if self._displayOrder:
+        self.scrollArea.setVisible(bool(self._displayOrder) or not self.hosterQueue.hasRows)
+        if self._displayOrder or self.hosterQueue.hasRows:
             self.emptyStatusWidget.hide()
         else:
             if not self._taskService.tasks:
@@ -856,6 +870,7 @@ class TaskPage(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self.hosterQueue.refresh()
         self._refreshViewport()
 
     def _createCard(self, task: Task) -> TaskCard | None:
@@ -904,7 +919,7 @@ class TaskPage(QWidget):
             return
         bar = InfoBar.warning(
             self.tr("文件删除受限"),
-            self.tr("macOS 阻止了文件删除，请在 系统设置 > 隐私与安全性 > 完全磁盘访问权限 中添加 Ghost Downloader"),
+            self.tr("macOS 阻止了文件删除，请在 系统设置 > 隐私与安全性 > 完全磁盘访问权限 中添加 Ghost Downloader").replace("Ghost Downloader", "AnchorLoad"),
             duration=-1,
             position=InfoBarPosition.TOP,
             parent=self.window(),

@@ -85,7 +85,7 @@ if sys.platform == "win32":
 
             self._reason = reason[:255]
             self._window = QWindow()
-            self._window.setTitle("Ghost Downloader")
+            self._window.setTitle("AnchorLoad")
             self._window.setIcon(icon)
             self._window.create()
             self._hwnd = int(self._window.winId())

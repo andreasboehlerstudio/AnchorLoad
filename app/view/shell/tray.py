@@ -169,7 +169,7 @@ else:
 
 
 class SystemTrayIcon(QSystemTrayIcon):
-    NAME = "Ghost Downloader"
+    NAME = "AnchorLoad"
 
     def __init__(self, taskService, speedMeter, show, icon: QIcon, parent=None):
         super().__init__(icon, parent)

@@ -16,7 +16,7 @@ from app.config.cfg import cfg
 from app.i18n import N
 from app.models.pack import FeaturePack, TaskParser
 from app.models.task import (
-    RemoteFile, Task, TaskOptions, ResourceTaskOptions, SpecialFileSize,
+    RemoteFile, Task, TaskError, TaskOptions, ResourceTaskOptions, SpecialFileSize,
 )
 from app.platform.filesystem import toSafeFilename
 from .task import HttpTask, HttpTaskStep
@@ -47,7 +47,8 @@ async def probe(options: TaskOptions) -> RemoteFile:
         options.clientProfile or cfg.clientProfile.value,
         options.sourceUserAgent,
     )
-    client = buildClient(emulation=emulation, userAgent=userAgent or None, timeout=30)
+    client = buildClient(emulation=emulation, userAgent=userAgent or None, timeout=30,
+                         shouldVerifySsl=True if options.providerName else None)
 
     def rangeTotal(h: dict) -> int:
         cr = h.get("content-range", "")
@@ -81,6 +82,8 @@ async def probe(options: TaskOptions) -> RemoteFile:
         try:
             status = response.status.as_int()
             if status not in {200, 206, 416}:
+                if options.providerName:
+                    raise TaskError("Der Downloadserver meldet HTTP {status}.", status=status)
                 response.raise_for_status()
             return (
                 status,
@@ -167,12 +170,15 @@ async def probe(options: TaskOptions) -> RemoteFile:
     finally:
         client.close()
 
+    from app.hafen.renewal import entity_origin
     return RemoteFile(
         name=name,
         fileSize=fileSize,
         canUseRangeRequests=canUseRangeRequests,
         lastModified=lastModified,
         contentType=contentType,
+        entityTag=responseHeaders.get("etag", ""),
+        entityOrigin=entity_origin(finalUrl),
     )
 
 
@@ -188,6 +194,8 @@ def buildStep(stepType: type[HttpTaskStep], stepIndex: int, url: str, options: T
         "subworkerCount": options.subworkerCount,
         "canUseRangeRequests": file.canUseRangeRequests if file else False,
         "lastModified": file.lastModified if file else "",
+        "entityTag": file.entityTag if file else "",
+        "entityOrigin": file.entityOrigin if file else "",
     }
     return stepType(**{**fields, **kwargs})
 

@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from app.config.cfg import cfg
+from app.hafen.task_tracking import NativePackageTracker
 from app.services.aria2_rpc import Aria2RpcService
 from app.services.browser_service import BrowserService, CANDIDATE_PORTS
 from app.services.category_service import CategoryService
@@ -37,6 +38,7 @@ class Engine:
         self.nameConflictQueue = NameConflictQueue(self.taskService.probeConflict, self.taskService.add,
                                                    coroutineRunner.post)
         self.taskService.nameConflicted.connect(self.nameConflictQueue.add)
+        self._packageTracker = NativePackageTracker(self.taskService, self.nameConflictQueue)
         self.runtimeStatusService = RuntimeStatusService(coroutineRunner)
         self.featureService = FeatureService(self.taskService, self.categoryService, coroutineRunner,
                                              self.runtimeStatusService)
@@ -53,11 +55,13 @@ class Engine:
 
     def start(self) -> None:
         self.taskService.resumeSaved()
+        self._packageTracker.start()
         self.featureService.activate()
         self.browserListener.start()
         self.aria2RpcListener.start()
 
     def stop(self) -> None:
+        self._packageTracker.stop()
         self.taskService.stop()
         self.taskService.flush()
         self.speedMeter.stop()

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from pathlib import Path
 
 from collections.abc import Callable, Sequence
 import sys
@@ -19,7 +20,7 @@ from app.i18n import toLanguageText, toLocalizedError
 from app.models.task import toTaskError
 from app.services.port_listener import ListenStatus
 from app.config.constants import (
-    AUTHOR, AUTHOR_URL, CHROME_WEBSTORE_URL, EDGE_ADDONS_URL,
+    APP_VERSION, AUTHOR, CHROME_WEBSTORE_URL, EDGE_ADDONS_URL, PROJECT_URL, RELEASES_URL,
     FEEDBACK_URL, FIREFOX_ADDONS_URL, VERSION, YEAR,
 )
 from app.view.components.category_settings import CategoryRulesCard
@@ -176,6 +177,10 @@ class SettingPage(QWidget):
         addCardWidget(self.downloadFolderCard, self.downloadFolderPicker)
 
         self.categoryRulesCard = CategoryRulesCard(self._categoryService)
+        from app.hafen.host_settings import HostSettings
+        hostRulesCard = PushSettingCard("Bearbeiten", FluentIcon.HISTORY, "Hosterlimits und Zeitfenster",
+                                        "Parallele Downloads je Hoster und Zeiten für die native Warteschlange.")
+        hostRulesCard.clicked.connect(lambda: HostSettings(self.window()).exec())
 
         self.speedLimitationCard = SpinBoxSettingCard(
             FluentIcon.SPEED_OFF, self.tr("下载限速"),
@@ -185,6 +190,7 @@ class SettingPage(QWidget):
         )
 
         self.generalGroup.addSettingCards([
+            hostRulesCard,
             RangeSettingCard(cfg.maxTaskNum, FluentIcon.TRAIN, self.tr("最大任务数"),
                              self.tr("最多能同时进行的任务数量")),
             RangeSettingCard(cfg.preBlockNum, FluentIcon.CLOUD, self.tr("预分配线程数"),
@@ -395,7 +401,7 @@ class SettingPage(QWidget):
         self.softwareGroup = CollapsibleSettingCardGroup(self.tr("应用"), "software", self.container)
         self.autoRunCard = SwitchSettingCard(
             FluentIcon.VPN, self.tr("开机启动"),
-            self.tr("在系统启动时静默运行 Ghost Downloader"),
+            self.tr("在系统启动时静默运行 Ghost Downloader").replace("Ghost Downloader", "AnchorLoad"),
             cfg.shouldRunAtLogin,
         )
         from app.config.paths import APP_DATA_DIR, isPortable
@@ -467,7 +473,7 @@ class SettingPage(QWidget):
         self.feedbackCard = PrimaryPushSettingCard(
             self.tr("提供反馈"), FluentIcon.FEEDBACK,
             self.tr("提供反馈"),
-            self.tr("通过提供反馈来帮助我们改进 Ghost Downloader，也可查看日志排查问题"),
+            self.tr("通过提供反馈来帮助我们改进 Ghost Downloader，也可查看日志排查问题").replace("Ghost Downloader", "AnchorLoad"),
         )
         self.openLogButton = PushButton(self.tr("查看日志"), self.feedbackCard)
         addCardWidget(self.feedbackCard, self.openLogButton, spacing=8)
@@ -477,19 +483,25 @@ class SettingPage(QWidget):
             self.tr("管理已安装的功能包"),
         )
         self.aboutCard = PrimaryPushSettingCard(
-            self.tr("检查更新"), FluentIcon.INFO, self.tr("关于"),
-            f"© Copyright {YEAR}, {AUTHOR}. Version {VERSION}",
+            "Lizenz", FluentIcon.INFO, f"AnchorLoad {APP_VERSION}",
+            f"Basierend auf Ghost Downloader {VERSION} · © {YEAR} {AUTHOR} · GPLv3",
         )
+        self.releaseCard = PrimaryPushSettingCard("Jetzt prüfen", FluentIcon.UPDATE, "AnchorLoad-Updates",
+                                                 "Die neueste Veröffentlichung auf GitHub prüfen.")
+        self.releaseCard.clicked.connect(self._onAboutCardClicked)
 
         self.aboutGroup.addSettingCards([
             SwitchSettingCard(FluentIcon.UPDATE, self.tr("在应用程序启动时检查更新"),
                               self.tr("新版本将更稳定，并具有更多功能"),
                               cfg.shouldCheckUpdateAtStartup),
             self.aboutCard,
+            self.releaseCard,
+            HyperlinkCard(RELEASES_URL, "Releases öffnen", FluentIcon.DOWNLOAD,
+                          "Veröffentlichungen", "Windows-Pakete und Versionshinweise auf GitHub."),
             self.packInfoCard,
             self.feedbackCard,
-            HyperlinkCard(AUTHOR_URL, self.tr("打开作者的个人空间"), FluentIcon.PROJECTOR,
-                          self.tr("了解作者"), self.tr("发现更多 {} 的作品").format(AUTHOR)),
+            HyperlinkCard(PROJECT_URL, "GitHub öffnen", FluentIcon.PROJECTOR,
+                          "AnchorLoad-Projekt", "Quellcode und Dokumentation."),
         ])
         self.addSettingGroup(self.aboutGroup)
 
@@ -535,7 +547,7 @@ class SettingPage(QWidget):
         self.autoRunCard.checkedChanged.connect(self._onRunAtLoginChanged)
         self.commandLineToolCard.clicked.connect(self._onCommandLineToolClicked)
         self.packInfoCard.clicked.connect(self._onPackInfoClicked)
-        self.aboutCard.clicked.connect(self._onAboutCardClicked)
+        self.aboutCard.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str((Path(__file__).resolve().parents[3] / "LICENSE").resolve()))))
         self.feedbackCard.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(FEEDBACK_URL)))
         self.openLogButton.clicked.connect(self._onOpenLogClicked)
         self.migrateCard.clicked.connect(self._onMigrateClicked)
@@ -711,7 +723,7 @@ class SettingPage(QWidget):
     def _onOpenLogClicked(self) -> None:
         from app.config.paths import APP_DATA_DIR
         from app.platform.desktop import revealInFolder
-        revealInFolder(f"{APP_DATA_DIR}/GhostDownloader.log")
+        revealInFolder(f"{APP_DATA_DIR}/AnchorLoad.log")
 
     @property
     def searchPlaceholder(self) -> str:

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from app.models.task import Task, TaskError
     from app.services.browser_service import PairRequest
 
-APP_NAME = "Ghost Downloader"
+APP_NAME = "AnchorLoad"
 LOGO_RESOURCE = ":/image/logo.png"
 SOUND_RESOURCE = ":/res/completed_task.wav"
 COMPLETE_SOUND = Sound(name="complete")

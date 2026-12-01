@@ -212,9 +212,10 @@ class TaskDraftDialog(MessageBoxBase):
             return
         existing = set(self._urls())
         toAdd = [stripped for u in urls if (stripped := u.strip()) and stripped not in existing]
-        if not toAdd:
+        if toAdd:
+            self.urlEdit.appendPlainText("\n".join(toAdd))
+        elif not self._parseTimer.isActive():
             return
-        self.urlEdit.appendPlainText("\n".join(toAdd))
         self._parseTimer.stop()
         self._onParseNeeded()
 

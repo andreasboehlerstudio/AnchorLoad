@@ -83,6 +83,8 @@ class RemoteFile:
     canUseRangeRequests: bool
     lastModified: str = ""
     contentType: str = ""
+    entityTag: str = ""
+    entityOrigin: str = ""
 
     def matchType(self, suffixes: set[str], contentTypes: set[str]) -> bool:
         suffix = Path(self.name).suffix.lower()
@@ -101,6 +103,8 @@ class TaskOptions:
     sourceUserAgent: str = ""
     subworkerCount: int = field(default_factory=lambda: cfg.preBlockNum.value)
     file: RemoteFile | None = None
+    providerName: str = ""
+    transferUrl: str = field(default="", repr=False)
 
     @classmethod
     def fromOptions(cls, options: dict) -> TaskOptions:
@@ -241,6 +245,8 @@ class Task:
     url: str
     packId: str
     taskId: str = field(default_factory=lambda: f"tsk_{uuid4().hex}")
+    dlcEntryIds: list[str] = field(default_factory=list)
+    dlcConfirmedAt: float = 0.0
     status: TaskStatus = TaskStatus.WAITING
     steps: list[TaskStep] = field(default_factory=list)
     createdAt: int = field(default_factory=lambda: int(time()))
@@ -502,6 +508,12 @@ class Task:
             logger.info("{} stopped", self.name)
             raise
         except Exception as e:
+            if getattr(self, "providerName", ""):
+                safe = e if isinstance(e, TaskError) else TaskError("Der Hosterdownload wurde unterbrochen.")
+                if currentStep is not None:
+                    currentStep.setError(safe)
+                logger.warning("Hosterdownload fehlgeschlagen ({})", self.taskId)
+                raise safe from None
             if currentStep is not None:
                 currentStep.setError(toTaskError(e))
             logger.opt(exception=e).error("{} failed", self.name)

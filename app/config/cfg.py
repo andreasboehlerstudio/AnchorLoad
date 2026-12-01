@@ -244,6 +244,7 @@ class Config(QConfig):
         "GeneralDownload", "LastOutputFolder", "", serializer=PathSerializer(APP_DATA_DIR),
     )
     maxTaskNum = RangeConfigItem("GeneralDownload", "MaxTaskNum", 3, RangeValidator(1, 10))
+    hostRules = ConfigItem("GeneralDownload", "HostRules", {}, serializer=JsonConfigSerializer(dict, dict))
     nameConflict = OptionsConfigItem(
         "GeneralDownload", "NameConflict", "keepBoth", OptionsValidator(["keepBoth", "overwrite", "ask"])
     )
@@ -271,14 +272,14 @@ class Config(QConfig):
     )
 
     # 浏览器扩展
-    isBrowserExtensionEnabled = ConfigItem("Browser", "EnableBrowserExtension", True, BoolValidator())
+    isBrowserExtensionEnabled = ConfigItem("Browser", "EnableBrowserExtension", False, BoolValidator())
     browserExtensionPairToken = ConfigItem("Browser", "BrowserExtensionPairToken", "")
     shouldAutoSelectBrowserPort = ConfigItem("Browser", "AutoSelectPort", True, BoolValidator())
     browserExtensionPort = RangeConfigItem("Browser", "Port", 14370, RangeValidator(1024, 65535))
     shouldDraftTakenDownload = OptionsConfigItem(
         "Browser", "EnableRaiseWindowWhenReceiveMsg", False, OptionsValidator([False, True])
     )
-    isUrlSchemeRegistered = ConfigItem("Browser", "UrlSchemeRegistered", True, BoolValidator())
+    isUrlSchemeRegistered = ConfigItem("Browser", "UrlSchemeRegistered", False, BoolValidator())
 
     # Aria2 RPC 兼容
     isAria2RpcEnabled = ConfigItem("Aria2Rpc", "Enabled", False, BoolValidator())
@@ -305,16 +306,16 @@ class Config(QConfig):
         shouldShowDockIcon = ConfigItem("Personalization", "ShowDockIcon", True, BoolValidator())
         shouldShowDockSpeed = ConfigItem("Personalization", "ShowDockSpeed", True, BoolValidator())
         shouldShowMenuBarSpeed = ConfigItem("Personalization", "ShowMenuBarSpeed", True, BoolValidator())
-    language = LanguageConfigItem("Personalization", "Language", "Auto", restart=True)
+    language = LanguageConfigItem("Personalization", "Language", "de_DE", restart=True)
 
     # 软件
-    shouldCheckUpdateAtStartup = ConfigItem("Software", "CheckUpdateAtStartUp", True, BoolValidator())
+    shouldCheckUpdateAtStartup = ConfigItem("Software", "CheckUpdateAtStartUp", False, BoolValidator())
     shouldRunAtLogin = ConfigItem("Software", "AutoRun", False, BoolValidator())
     closeMode = OptionsConfigItem(
         "Software", "CloseMode", CloseMode.ASK,
         OptionsValidator(CloseMode), EnumSerializer(CloseMode),
     )
-    isClipboardListenerEnabled = ConfigItem("Software", "ClipboardListener", True, BoolValidator())
+    isClipboardListenerEnabled = ConfigItem("Software", "ClipboardListener", False, BoolValidator())
     isClipboardRequestEnabled = ConfigItem("Software", "ClipboardRequest", False, BoolValidator())
     noticeStyle = OptionsConfigItem(
         "Notice", "Style", NoticeStyle.POPUP if canShowPopup() else NoticeStyle.SYSTEM,
@@ -332,7 +333,7 @@ class Config(QConfig):
     )
 
     # OOBE
-    hasCompletedOobe = ConfigItem("Software", "HasCompletedOobe", False, BoolValidator())
+    hasCompletedOobe = ConfigItem("Software", "HasCompletedOobe", True, BoolValidator())
 
     # UI 状态
     expandedSettingGroups = ConfigItem("UI", "ExpandedSettingGroups", [], StringListValidator())

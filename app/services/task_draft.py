@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from collections.abc import Callable
+from time import time
 from typing import Any, TYPE_CHECKING
 
 from app.signal import Signal
@@ -24,6 +25,9 @@ class DraftItem:
     categoryOverride: str | None = None
     confirmedOptions: dict | None = None
     confirmedAutoStart: bool = True
+    dlcEntryIds: list[str] = field(default_factory=list)
+    providerName: str = ""
+    transferUrl: str = field(default="", repr=False)
 
 
 class TaskDraft:
@@ -33,6 +37,7 @@ class TaskDraft:
     itemsChanged = Signal()
     itemsCleared = Signal()
     addFailed = Signal(list, object)
+    packageStateChanged = Signal(list, str, str)
 
     def __init__(self, coroutineRunner, featureService, add: Callable[[Task, bool], bool]):
         self._coroutineRunner = coroutineRunner
@@ -40,6 +45,18 @@ class TaskDraft:
         self._add = add
         self._items: list[DraftItem] = []
         self._baseOptions: dict[str, Any] = {}
+        self._providerLinks: dict[str, tuple[str, str]] = {}
+
+    def setProviderLinks(self, links: dict[str, tuple[str, str]]) -> None:
+        self._providerLinks.update(links)
+        changed = [item for item in self._items if item.url in links]
+        for item in changed:
+            if item.parseId:
+                self._coroutineRunner.cancel(item.parseId)
+            item.providerName, item.transferUrl = links[item.url]
+            item.task = None
+        if changed:
+            self._resubmit(changed)
 
     def urls(self) -> list[str]:
         return [item.url for item in self._items]
@@ -89,8 +106,15 @@ class TaskDraft:
     def setUrls(self, urls: list[str]) -> None:
         seen: set[str] = set()
         urls = [u for u in urls if u not in seen and not seen.add(u)]
+        self._providerLinks = {url: link for url, link in self._providerLinks.items() if url in seen}
 
         previous = self._items
+        bound = {item.url: item.dlcEntryIds for item in previous if item.dlcEntryIds}
+        sources = {item.url: (item.providerName, item.transferUrl) for item in previous if item.providerName}
+        sources.update(self._providerLinks)
+        discarded = [key for url, ids in bound.items() if url not in seen for key in ids]
+        if discarded:
+            self.packageStateChanged.emit(discarded, "cancelled", "")
         previousUrls = [item.url for item in previous]
         nextItems: list[DraftItem] = []
         submitErrors: list[tuple[str, TaskError]] = []
@@ -105,7 +129,8 @@ class TaskDraft:
                     self._coroutineRunner.cancel(item.parseId)
                     item.parseId = ""
             for url in urls[newStart:newEnd]:
-                item = DraftItem(url=url)
+                provider, transfer = sources.get(url, ("", ""))
+                item = DraftItem(url=url, dlcEntryIds=bound.get(url, []), providerName=provider, transferUrl=transfer)
                 self._submit(item)
                 if item.error is not None:
                     submitErrors.append((url, item.error))
@@ -117,6 +142,19 @@ class TaskDraft:
             self.parseFailed.emit(url, error)
         self.itemsChanged.emit()
 
+    def attachPackageEntries(self, byUrl: dict[str, list[str]]) -> None:
+        ready, failed = [], []
+        for item in self._items:
+            entryIds = byUrl.get(item.url)
+            if not entryIds:
+                continue
+            item.dlcEntryIds = list(dict.fromkeys([*item.dlcEntryIds, *entryIds]))
+            (ready if item.error is None else failed).extend(entryIds)
+        if ready:
+            self.packageStateChanged.emit(ready, "prepared", "")
+        if failed:
+            self.packageStateChanged.emit(failed, "failed", "Der Downloadlink konnte nicht gelesen werden.")
+
     def refresh(self, url: str) -> None:
         item = self.itemByUrl(url)
         if item is not None and item.error is not None:
@@ -127,6 +165,8 @@ class TaskDraft:
 
     def _resubmit(self, items: list[DraftItem]) -> None:
         for item in items:
+            if item.dlcEntryIds:
+                self.packageStateChanged.emit(item.dlcEntryIds, "prepared", "")
             self._submit(item)
         self.parsingBusyChanged.emit(self._isParsing())
         for item in items:
@@ -139,15 +179,18 @@ class TaskDraft:
         try:
             item.parseId = self._coroutineRunner.submit(
                 self._featureService.parse(
-                    TaskOptions.fromOptions({**self._baseOptions, "url": item.url})
+                    TaskOptions.fromOptions({**self._baseOptions, "url": item.url,
+                                             "providerName": item.providerName, "transferUrl": item.transferUrl})
                 ),
                 done=self._onParsed,
                 failed=self._onParseFailed,
                 item=item,
             )
         except Exception as e:
-            logger.opt(exception=e).error("提交解析请求失败 {}", item.url)
+            logger.warning("Download konnte nicht vorbereitet werden ({})", type(e).__name__)
             item.error = toTaskError(e)
+            if item.dlcEntryIds:
+                self.packageStateChanged.emit(item.dlcEntryIds, "failed", "Der Downloadlink konnte nicht gelesen werden.")
 
     def addParsedTasks(self, tasks: list[Task]) -> list[str]:
         if not tasks:
@@ -172,6 +215,10 @@ class TaskDraft:
                 byUrl[url] = item
 
             task.setOptions(self._buildOptions(item))
+            if getattr(task, "providerName", "") and task.steps:
+                item.providerName, item.transferUrl = task.providerName, task.steps[0].url
+            if task.dlcEntryIds:
+                item.dlcEntryIds = list(dict.fromkeys([*item.dlcEntryIds, *task.dlcEntryIds]))
             item.error = None
             item.task = task
             self.parseSucceeded.emit(url, task)
@@ -184,7 +231,7 @@ class TaskDraft:
         failures: list[tuple[Task, TaskError]] = []
         for item in self._items:
             if item.task is not None:
-                if error := self._addTask(item.task, self._buildOptions(item), autoStart):
+                if error := self._addTask(item, item.task, self._buildOptions(item), autoStart):
                     failures.append((item.task, error))
             elif item.parseId:
                 item.confirmedOptions = self._buildOptions(item)
@@ -196,17 +243,23 @@ class TaskDraft:
                 item.parseId = ""
 
         self._items = [item for item in self._items if item.error is not None]
+        self._providerLinks = {item.url: self._providerLinks[item.url] for item in self._items
+                               if item.url in self._providerLinks}
         self.parsingBusyChanged.emit(self._isParsing())
         self.itemsChanged.emit()
         for task, error in failures:
             self.addFailed.emit([task], error)
 
     def clear(self) -> None:
+        discarded = [key for item in self._items for key in item.dlcEntryIds if item.error is None]
+        if discarded:
+            self.packageStateChanged.emit(discarded, "cancelled", "")
         for item in self._items:
             if item.parseId:
                 self._coroutineRunner.cancel(item.parseId)
                 item.parseId = ""
         self._items.clear()
+        self._providerLinks.clear()
         self.itemsCleared.emit()
         self.parsingBusyChanged.emit(self._isParsing())
 
@@ -219,12 +272,17 @@ class TaskDraft:
     def _isParsing(self) -> bool:
         return any(item.parseId for item in self._items)
 
-    def _addTask(self, task: Task, options: dict[str, Any], autoStart: bool) -> TaskError | None:
+    def _addTask(self, item: DraftItem, task: Task, options: dict[str, Any], autoStart: bool) -> TaskError | None:
         task.setOptions(options)
+        if item.dlcEntryIds:
+            task.dlcEntryIds = list(item.dlcEntryIds)
+            task.dlcConfirmedAt = time()
         folder = task.outputFolder
         try:
             self._add(task, autoStart)
         except TaskError as e:
+            if item.dlcEntryIds:
+                self.packageStateChanged.emit(item.dlcEntryIds, "failed", "Die Aufgabe konnte nicht angelegt werden.")
             return e
         saveLastOutputFolder(folder)
         return None
@@ -233,7 +291,7 @@ class TaskDraft:
         if item.confirmedOptions is not None:
             options = item.confirmedOptions
             item.confirmedOptions = None
-            if error := self._addTask(task, options, item.confirmedAutoStart):
+            if error := self._addTask(item, task, options, item.confirmedAutoStart):
                 self.addFailed.emit([task], error)
             return
 
@@ -248,10 +306,12 @@ class TaskDraft:
         self.itemsChanged.emit()
 
     def _onParseFailed(self, error, item: DraftItem) -> None:
+        if item.dlcEntryIds and (item.confirmedOptions is not None or item.parseId):
+            self.packageStateChanged.emit(item.dlcEntryIds, "failed", "Der Downloadlink konnte nicht gelesen werden.")
         if item.confirmedOptions is not None:
             item.confirmedOptions = None
             item.parseId = ""
-            logger.warning("后台确认任务解析失败 {}: {}", item.url, error)
+            logger.warning("Hintergrundanalyse fehlgeschlagen ({})", type(error).__name__)
             if self.itemByUrl(item.url) is None:
                 item.error = toTaskError(error)
                 self._items.append(item)
@@ -265,6 +325,6 @@ class TaskDraft:
         item.parseId = ""
         item.error = toTaskError(error)
         self.parseFailed.emit(item.url, item.error)
-        logger.warning("解析任务失败 {}: {}", item.url, error)
+        logger.warning("Downloadanalyse fehlgeschlagen ({})", type(error).__name__)
         self.parsingBusyChanged.emit(self._isParsing())
         self.itemsChanged.emit()

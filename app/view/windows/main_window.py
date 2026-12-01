@@ -18,17 +18,19 @@ from qfluentwidgets.common.style_sheet import updateStyleSheet
 from qfluentwidgets.components.dialog_box.mask_dialog_base import MaskDialogBase
 
 from app.config.cfg import CloseMode, cfg
-from app.config.constants import DONATE_URL, FEEDBACK_URL
+from app.config.constants import DONATE_URL, FEEDBACK_URL, RELEASES_URL
 from app.config.paths import APP_DATA_DIR
 from app.platform.desktop import raiseWindow, revealInFolder
 from app.services.task_draft import TaskDraft
 from app.i18n import toLocalizedError
-from app.models.task import TaskError, TaskOptions, TaskStatus
+from app.models.task import TaskError, TaskStatus
 from app.services.port_listener import PortListener
 from app.signal_bus import signalBus
-from app.services.update_service import UpdateState
 from app.view.components.labels import IconBodyLabel
 from app.view.pages.task_page import TaskPage
+from app.hafen.inbox import Inbox, ICON, localContainer
+from app.hafen.package_store import PackageStore
+from app.hafen.package_view import PackageView
 
 if sys.platform == "darwin":
     import Cocoa
@@ -44,7 +46,7 @@ if TYPE_CHECKING:
     from app.services.speed_meter import SpeedMeter
     from app.services.feature_service import FeatureService
     from app.services.task_service import TaskService
-    from app.services.update_service import UpdateInfo, UpdateService
+    from app.services.update_service import UpdateService
     from app.view.dialogs.task_draft import TaskDraftDialog
 
 
@@ -117,8 +119,9 @@ class MainWindow(MSFluentWindow):
 
         self._pages: dict[str, QWidget] = {}
         self._searchTexts: dict[str, str] = {}
-        self._progressToast = None
+        self._packageStore = PackageStore()
         self._draft = TaskDraft(self._coroutineRunner, self._featureService, self._taskService.add)
+        self._draft.packageStateChanged.connect(self._packageStore.set_state)
         self.searchEdit = SearchLineEdit(self.titleBar)
 
         self._initWidget()
@@ -126,8 +129,8 @@ class MainWindow(MSFluentWindow):
         self._bind()
 
     def _initWidget(self) -> None:
-        self.setWindowIcon(QIcon(":/image/logo.png"))
-        self.setWindowTitle("Ghost Downloader")
+        self.setWindowIcon(QIcon(str(ICON)))
+        self.setWindowTitle("AnchorLoad")
         self.setMinimumSize(960, 540)
         if sys.platform == "darwin" and cfg.backgroundEffect.value != "None":
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -144,18 +147,59 @@ class MainWindow(MSFluentWindow):
 
     def _initLayout(self) -> None:
         self.navigationInterface.addItem(
-            routeKey="TaskPage", icon=FluentIcon.DOWNLOAD, text=self.tr("下载任务"),
+            routeKey="AnchorLoadInbox", icon=FluentIcon.FOLDER_ADD, text="Eingang",
+            onClick=self.showInbox, position=NavigationItemPosition.TOP,
+        )
+        self.navigationInterface.addItem(
+            routeKey="DlcPackageView", icon=FluentIcon.FOLDER, text="Pakete",
+            onClick=self.showPackages, position=NavigationItemPosition.TOP,
+        )
+        self.navigationInterface.addItem(
+            routeKey="RecordingPage", icon=FluentIcon.MUSIC, text="Musikaufnahme",
+            onClick=self.showRecorder, position=NavigationItemPosition.TOP,
+        )
+        self.navigationInterface.addItem(
+            routeKey="TaskPage", icon=FluentIcon.DOWNLOAD, text="Downloads",
             onClick=self.showTasks, position=NavigationItemPosition.TOP,
         )
         self.navigationInterface.addItem(
-            routeKey="addTaskButton", icon=FluentIcon.ADD, text=self.tr("新建任务"),
-            selectable=False, onClick=lambda: self.addUrls([]), position=NavigationItemPosition.TOP,
+            routeKey="addTaskButton", icon=FluentIcon.ADD, text="Direktlink",
+            selectable=False, onClick=lambda: self.openDownloadDraft([]), position=NavigationItemPosition.TOP,
+        )
+        self.navigationInterface.addItem(
+            routeKey="anchorLoadSupport", icon=FluentIcon.HEART, text="Unterstützen",
+            selectable=False, onClick=lambda: QDesktopServices.openUrl(QUrl(DONATE_URL)),
+            position=NavigationItemPosition.BOTTOM,
         )
         self.navigationInterface.addItem(
             routeKey="SettingPage", icon=FluentIcon.SETTING, text=self.tr("设置"),
             onClick=self.showSettings, position=NavigationItemPosition.BOTTOM,
         )
-        self.showTasks()
+        self.showInbox()
+
+    def showInbox(self) -> None:
+        self._showPage("AnchorLoadInbox", lambda: Inbox(
+            self._coroutineRunner, self.openDownloadDraft, parent=self,
+            packageStore=self._packageStore, showPackages=self.showPackages, showRecorder=self.showRecorder,
+        ))
+
+    def showRecorder(self, link=None):
+        from app.hafen.recording import RecordingPage
+        self._showPage("RecordingPage", lambda: RecordingPage(self))
+        page = self._pages["RecordingPage"]
+        if isinstance(link, str):
+            page.link.setText(link)
+
+    def showPackages(self, container_id=None) -> None:
+        def create():
+            view = PackageView(self._packageStore, parent=self)
+            view.prepareRequested.connect(self._pages["AnchorLoadInbox"].preparePackage)
+            return view
+        self._showPage("DlcPackageView", create)
+        view = self._pages["DlcPackageView"]
+        view.refresh()
+        if container_id:
+            view.focus_container(container_id)
 
     def setupPacks(self) -> None:
         for PageClass in self._featureService.pages():
@@ -221,6 +265,7 @@ class MainWindow(MSFluentWindow):
             self.searchEdit.setPlaceholderText(page.searchPlaceholder)
             self.searchEdit.setText(self._searchTexts.get(page.objectName(), ""))
             self.searchEdit.show()
+            self._refreshSearchEditGeometry()
         else:
             self.searchEdit.hide()
 
@@ -247,9 +292,6 @@ class MainWindow(MSFluentWindow):
 
         QShortcut(QKeySequence.StandardKey.Find, self).activated.connect(self._onSearchShortcut)
 
-        if self._updateService is not None:
-            self._updateService.changed.connect(self._onUpdateChanged, owner=self)
-
         if sys.platform == "win32":
             cfg.backgroundEffect.valueChanged.connect(self._setBackgroundEffectWin)
             self._speedMeter.speedChanged.connect(self._onSpeedChanged, owner=self)
@@ -259,9 +301,25 @@ class MainWindow(MSFluentWindow):
 
 
     def addUrls(self, urls: list[str]) -> None:
+        if not urls:
+            self.showInbox()
+            return
+        self.showInbox()
+        inbox = self._pages["AnchorLoadInbox"]
+        paths = [localContainer(value) for value in urls]
+        inbox.addInput([value for value, path in zip(urls, paths) if path is None])
+        if any(paths):
+            inbox.importFiles([path for path in paths if path is not None])
+
+    def openDownloadDraft(self, urls: list[str], dlcEntries: dict[str, list[str]] | None = None,
+                          providerLinks: dict[str, tuple[str, str]] | None = None) -> None:
         dialog = self._draftDialog
+        if providerLinks:
+            self._draft.setProviderLinks(providerLinks)
         if urls:
             dialog.addUrls(urls)
+        if dlcEntries:
+            self._draft.attachPackageEntries(dlcEntries)
         if not dialog.isVisible():
             dialog.showMask()
 
@@ -302,7 +360,7 @@ class MainWindow(MSFluentWindow):
             "浏览器扩展正在请求连接到 Ghost Downloader。\n\n"
             "来源: {0}\n客户端: {1}\n扩展版本: {2}\n\n"
             "仅在你刚刚点击扩展里的\"自动配对\"时允许。"
-        ).format(request.peerAddress, request.clientKind or self.tr("浏览器扩展"),
+        ).replace("Ghost Downloader", "AnchorLoad").format(request.peerAddress, request.clientKind or self.tr("浏览器扩展"),
                  request.extensionVersion or self.tr("未知"))
 
         dialog = MessageBox(self.tr("浏览器扩展配对请求"), content, self)
@@ -339,10 +397,6 @@ class MainWindow(MSFluentWindow):
         infoBar.show()
 
     def onUpdateAvailable(self, info) -> None:
-        if self._progressToast is not None:
-            self._progressToast.deleteLater()
-            self._progressToast = None
-
         infoBar = InfoBar(
             icon=FluentIcon.CLOUD,
             title=self.tr("检测到新版本"),
@@ -353,86 +407,13 @@ class MainWindow(MSFluentWindow):
             position=InfoBarPosition.BOTTOM_RIGHT,
             parent=self,
         )
-        downloadButton = PrimaryPushButton(FluentIcon.DOWNLOAD, self.tr("立即下载"))
-        if self._updateService.canSelfUpdate():
-            downloadButton.clicked.connect(lambda: (infoBar.close(), self._updateService.download("app")))
-        else:
-            downloadButton.clicked.connect(lambda: (infoBar.close(), self._downloadBestAsset()))
-        infoBar.addWidget(downloadButton)
-        detailButton = PushButton(FluentIcon.CHAT, self.tr("查看详情"))
-        detailButton.clicked.connect(self._showReleaseDetails)
-        infoBar.addWidget(detailButton)
+        releaseButton = PrimaryPushButton(FluentIcon.DOWNLOAD, "AnchorLoad-Releases öffnen")
+        releaseButton.clicked.connect(lambda: (infoBar.close(), QDesktopServices.openUrl(QUrl(RELEASES_URL))))
+        infoBar.addWidget(releaseButton)
         sponsorButton = PushButton(FluentIcon.HEART, self.tr("请作者喝咖啡"))
         sponsorButton.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(DONATE_URL)))
         infoBar.addWidget(sponsorButton)
         infoBar.show()
-
-    def showPackUpdateReady(self, label: str) -> None:
-        InfoBar.success(
-            self.tr("功能包更新"),
-            self.tr("{0} 将在下次启动时生效").format(label),
-            duration=5000,
-            position=InfoBarPosition.BOTTOM_RIGHT,
-            parent=self,
-        )
-
-    def _downloadBestAsset(self) -> None:
-        from app.update import fetchBestAssetUrl
-
-        def onUrl(url):
-            if url is None:
-                self._showReleaseDetails()
-                return
-            self._coroutineRunner.submit(
-                self._featureService.parse(TaskOptions(url=url)),
-                done=self._add,
-                owner=self,
-            )
-
-        self._coroutineRunner.submit(fetchBestAssetUrl(), done=onUrl, owner=self)
-
-    def _onUpdateChanged(self, info) -> None:
-        if info.targetId != "app":
-            return
-        if info.state not in (UpdateState.DOWNLOADING, UpdateState.READY, UpdateState.FAILED):
-            return
-        if self._progressToast is None:
-            from app.view.components.progress_toast import ProgressToast
-            self._progressToast = ProgressToast(
-                onRetry=lambda: self._updateService.download("app"),
-                parent=self,
-            )
-        self._progressToast.setInfo(info)
-
-    def _showReleaseDetails(self) -> None:
-        from app.update import fetchAssetUrl, fetchRelease
-        from app.view.dialogs.release_info import ReleaseInfoDialog
-
-        def onFetched(release):
-            dialog = ReleaseInfoDialog(release, self)
-
-            def onAccepted():
-                asset = dialog.selectedAsset()
-                if asset is None:
-                    return
-
-                def onUrl(url):
-                    self._coroutineRunner.submit(
-                        self._featureService.parse(TaskOptions(url=url)),
-                        done=self._add,
-                        owner=self,
-                    )
-
-                self._coroutineRunner.submit(
-                    fetchAssetUrl(release.version, asset.name),
-                    done=onUrl, owner=self,
-                )
-
-            dialog.accepted.connect(onAccepted)
-            dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
-            dialog.show()
-
-        self._coroutineRunner.submit(fetchRelease(), done=onFetched, owner=self)
 
     def onExceptionCaught(self, message: str) -> None:
         dialog = MessageBox(
@@ -460,7 +441,7 @@ class MainWindow(MSFluentWindow):
         dialog.deleteLater()
 
     def _openLogFolder(self) -> None:
-        revealInFolder(f"{APP_DATA_DIR}/GhostDownloader.log")
+        revealInFolder(f"{APP_DATA_DIR}/AnchorLoad.log")
 
     def _onSpeedChanged(self, _speed: int) -> None:
         from app.platform.taskbar import setWindowsProgress

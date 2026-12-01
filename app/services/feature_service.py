@@ -107,6 +107,9 @@ class FeatureService:
             return await self._parse(options)
 
     async def _parse(self, options: TaskOptions) -> Task:
+        if options.providerName:
+            from app.hafen.renewal import parse_provider_task
+            return await parse_provider_task(options)
         options = toPresetOptions(options)
         matched = [parser for parser in self._parsers if matchParser(parser, options)]
         if not matched:

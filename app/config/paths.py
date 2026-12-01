@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QStandardPaths
 
 EXECUTABLE_PATH = (
+    Path(os.environ["HAFEN_LAUNCHER"]).resolve() if os.environ.get("HAFEN_LAUNCHER") else
     Path(os.environ["APPIMAGE"]) if "APPIMAGE" in os.environ
     else Path(sys.argv[0]).resolve() if "__compiled__" in globals()
     else Path(sys.executable).resolve()
@@ -22,14 +23,14 @@ EXECUTABLE_DIR = (
 APP_DIR = EXECUTABLE_DIR.parent.parent if sys.platform == "darwin" else EXECUTABLE_DIR
 
 APP_DATA_DIR = (
-    EXECUTABLE_DIR / "GhostDownloader"
-    if (EXECUTABLE_DIR / "GhostDownloader").is_dir()
+    EXECUTABLE_DIR / "AnchorLoad"
+    if (EXECUTABLE_DIR / "AnchorLoad").is_dir()
     else Path(QStandardPaths.writableLocation(
         QStandardPaths.StandardLocation.GenericDataLocation
-    )) / "GhostDownloader"
+    )) / "AnchorLoad"
 )
 
-PORTABLE_DIR = EXECUTABLE_DIR / "GhostDownloader"
+PORTABLE_DIR = EXECUTABLE_DIR / "AnchorLoad"
 
 SEED_FEATURES_DIR = EXECUTABLE_DIR / "features"
 FEATURES_DIR = (
@@ -39,7 +40,7 @@ FEATURES_DIR = (
 )
 USER_DATA_DIR = Path(QStandardPaths.writableLocation(
     QStandardPaths.StandardLocation.GenericDataLocation
-)) / "GhostDownloader"
+)) / "AnchorLoad"
 
 DOWNLOAD_DIR = Path(QStandardPaths.writableLocation(
     QStandardPaths.StandardLocation.DownloadLocation

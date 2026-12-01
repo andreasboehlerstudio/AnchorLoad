@@ -1,0 +1,28 @@
+AnchorLoad – Hoster-Komponenten für Windows x64
+
+AnchorLoad verwendet auf Wunsch die originale JDownloader-2-Laufzeit mit ihrem
+Kontomanager, ihren Hoster- und Multihoster-Plugins und der DLC-Unterstützung.
+Sie benötigt weder eine systemweite Installation noch ein MyJDownloader-Konto.
+Zugangsdaten werden im Kontomanager der lokalen Laufzeit eingegeben.
+
+Mitgelieferter Stand
+JDownloader 2, Revision 50639, Build vom 1. Dezember 2026.
+Von der offiziellen JDownloader.jar eingerichtet. Das Paket enthält den
+unveränderten Laufzeitinhalt einschließlich license.txt, license_german.txt
+und dem Ordner licenses. Die Laufzeit behält ihren eigenen Plugin-Updater.
+Projekt und Quellcode: https://jdownloader.org/knowledge/wiki/development/get-started
+Offizielle Laufzeit: https://installer.jdownloader.org/JDownloader.jar
+SHA-256 der originalen Startdatei:
+b288c25b308e29aa203a8b1ccd5ae50ab00752a628d86c79087864aaf7d33a0d
+SHA-256 des beigefügten Laufzeitarchivs jd-engine.zip:
+968b893eeb9be56346d0c59da44071a67a9dc93db5b735e1059efcb43dcb8b42
+
+Eclipse Temurin JRE 17.0.21.1+2, Windows x64, HotSpot.
+Das ZIP-Archiv stammt unverändert aus dem offiziellen Eclipse-Adoptium-Release
+und enthält alle mitgelieferten Lizenztexte. Quellcode und Originalpaket:
+https://github.com/adoptium/temurin17-binaries/releases/tag/jdk-17.0.21.1%2B2
+SHA-256:
+739d8f2fd286dc2736d55cc8c9260980baefd275ad48cda242335bb0f08e0795
+
+Speicherort nach erstmaliger Benutzung
+%LOCALAPPDATA%\AnchorLoad\hoster
