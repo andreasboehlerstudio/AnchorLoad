@@ -18,7 +18,7 @@ class Accounts:
             if exc.winerror == 1168:
                 return "", ""
             raise
-        return tuple(json.loads(record["CredentialBlob"].decode("utf-8")))
+        return tuple(json.loads(record["CredentialBlob"]))
 
     def save(self, service, username, secret):
         if sys.platform != "win32":
@@ -28,7 +28,7 @@ class Accounts:
         win32cred.CredWrite({
             "Type": win32cred.CRED_TYPE_GENERIC, "TargetName": "AnchorLoad/" + service,
             "UserName": service, "Persist": win32cred.CRED_PERSIST_LOCAL_MACHINE,
-            "CredentialBlob": json.dumps([username, secret], ensure_ascii=False).encode("utf-8"),
+            "CredentialBlob": json.dumps([username, secret], ensure_ascii=False),
         })
 
     def remove(self, service):
