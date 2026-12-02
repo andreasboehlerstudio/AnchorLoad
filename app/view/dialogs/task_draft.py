@@ -215,6 +215,10 @@ class TaskDraftDialog(MessageBoxBase):
         toAdd = [stripped for u in urls if (stripped := u.strip()) and stripped not in existing]
         if toAdd:
             self.urlEdit.appendPlainText("\n".join(toAdd))
+        elif not self._parseTimer.isActive():
+            return
+        self._parseTimer.stop()
+        self._onParseNeeded()
 
     def setQueueOnly(self, isQueueOnly=True) -> None:
         from app.hafen.language import ui
@@ -222,10 +226,6 @@ class TaskDraftDialog(MessageBoxBase):
         self._queueOnly = isQueueOnly
         self.downloadButton.button.setText(ui("In Warteschlange", "Add to queue") if isQueueOnly else self.tr("下载"))
         self.downloadButton.dropButton.setVisible(not isQueueOnly)
-        elif not self._parseTimer.isActive():
-            return
-        self._parseTimer.stop()
-        self._onParseNeeded()
 
     def addParsedTasks(self, tasks: list[Task], error: TaskError | None = None) -> None:
         if not tasks:
