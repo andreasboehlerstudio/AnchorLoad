@@ -41,6 +41,7 @@ $SourceInfo = Join-Path $PSScriptRoot 'Hoster-Komponenten.txt'
 $ComponentsDest = Join-Path $Destination 'components'
 New-Item -ItemType Directory $ComponentsDest | Out-Null
 Invoke-Checked $PyMain @((Join-Path $PSScriptRoot 'build_recorder.py'), (Join-Path $BuildDir 'spytify-2.0.2.zip'), (Join-Path $ComponentsDest 'spytify'))
+Invoke-Checked $PyMain @((Join-Path $PSScriptRoot 'build_streaming.py'), (Join-Path $BuildDir 'streaming-cache'), (Join-Path $ComponentsDest 'streaming'))
 if ($Components) {
     foreach ($Name in @('jd-engine.zip','temurin-jre.zip')) {
         Copy-Item -LiteralPath (Join-Path $Components $Name) -Destination $ComponentsDest

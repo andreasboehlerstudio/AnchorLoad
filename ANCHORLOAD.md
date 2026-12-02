@@ -6,7 +6,7 @@ AnchorLoad ist ein Fork von Ghost Downloader. Die Windows-App importiert DLC-Con
 
 Im **Eingang** öffnest du eine Datei über **DLC öffnen**. AnchorLoad führt den Container als einen Eintrag unter **Pakete** und übernimmt die Paketnamen aus der DLC-Datei. Einzelne HTTP- oder HTTPS-Dateilinks kannst du zeilenweise einfügen und über **Links gruppieren** einem eigenen Paketnamen zuordnen. Das eignet sich auch für mehrteilige Archive.
 
-Für den DLC-Import sendet AnchorLoad den Schlüsselblock per HTTPS an den JDownloader-Schlüsseldienst. Der Status steht während des Imports oben im Eingang. Jeder Container hat eine Wartezeitgrenze von 16 Sekunden. Beim Vorbereiten erkannter Hosterlinks schlägt AnchorLoad die Plug-ins oder ein passendes hinterlegtes DDownload-Konto vor. Liefert ein solcher Dateiauftrag eine Webseite, zeigt AnchorLoad die Ursache an.
+Der eingebaute DLC-Decoder sendet den Schlüsselblock per HTTPS an den JDownloader-Schlüsseldienst. Er öffnet alle DLC-Dateien selbst, auch bei ausgewählten Plug-ins im Eingang. JDownloader startet für Pakete erst, wenn du seine Plug-ins als Downloadweg wählst. Direkte Dateilinks sowie geeignete DDownload- und LinkSnappy-Links gelangen über AnchorLoads eigene Warteschlange zum Ziel. Liefert ein Dateiauftrag stattdessen eine Webseite, zeigt AnchorLoad die Ursache an.
 
 Die oberste Zeile zeigt die Zahl der fertigen Dateien und die bekannte Datenmenge. Mit den Pfeilen klappst du Pakete und Dateien einzeln auf. Wähle einen ganzen Container, ein Unterpaket oder einzelne Dateien und klicke **Downloads vorbereiten**. Danach wählst du den Downloadweg. Mit **Nur Fehler** und derselben Schaltfläche startest du gezielt fehlgeschlagene Dateien erneut. Pakete und der Stand nativer Downloads bleiben im lokalen Profil gespeichert. Bei Übergabe an die JDownloader-Komponente zeigt der Paketeintrag die Übergabe an. Plug-in-Aufträge erscheinen im Downloadbereich und im ursprünglichen Plug-in-Fenster.
 
@@ -23,6 +23,8 @@ Klappe unter **Pakete** einen Container auf, wähle das gewünschte Unterpaket u
 Ein optionales Archivpasswort speichert AnchorLoad in der Windows-Anmeldeinformationsverwaltung. Korrigiere es über **Entpacken …**, um einen fehlgeschlagenen Vorgang erneut auszuführen. Bei an den JDownloader-Hoster-Manager übergebenen Paketen gelten dessen eigene Entpackoptionen.
 
 ## Musik und Video
+
+Für HLS unter **Direktlink** die Playlist-URL (`.m3u8`) einfügen. Die Windows-Vollversion enthält N_m3u8DL-RE und FFmpeg für Videos und Livestreams. In der Kompaktversion findest du beide Komponenten in den Einstellungen.
 
 Unter **Musikaufnahme** kannst du einen Spotify-Teillink öffnen, einen Aufnahmeordner wählen und den Ton der Spotify-Desktop-App in Echtzeit aufnehmen. Der Link wählt einen Titel, ein Album oder eine Playlist aus. Die Wiedergabe startest du in Spotify auf diesem PC. Die Aufnahmefunktion nutzt die mitgelieferten Spytify-Kommandozeilenprogramme und einen lokalen Steuersocket. Der Fehlerberichtsdienst des Rekorders ist für diese Integration ausgeschaltet. Die Aufnahme mit einem persönlichen Spotify-Konto gehört nicht zu den automatisierten Tests.
 

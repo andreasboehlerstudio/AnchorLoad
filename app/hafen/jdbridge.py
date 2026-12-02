@@ -191,18 +191,3 @@ class Runtime:
         finally:
             for path in (staging, message, receipt):
                 path.unlink(missing_ok=True)
-
-    def add_dlc(self, path):
-        source = Path(path).resolve(strict=True)
-        if not source.is_file() or source.suffix.lower() != ".dlc" or source.stat().st_size == 0:
-            raise ValueError("Bitte eine gültige, nicht leere .dlc-Datei auswählen.")
-        inbox = self.base / "Eingang"
-        inbox.mkdir(parents=True, exist_ok=True)
-        # JDownloader may remove a container after import. Only pass it a private copy.
-        staged = inbox / (uuid.uuid4().hex + ".dlc")
-        shutil.copyfile(source, staged)
-        try:
-            self._invoke(["-focus", "-add-container", str(staged)])
-        except Exception:
-            staged.unlink(missing_ok=True)
-            raise

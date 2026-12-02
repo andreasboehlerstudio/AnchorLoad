@@ -98,13 +98,19 @@ def localFilePath(url: str, validSuffixes: set[str] | None = None) -> Path | Non
     return path
 
 
-def findExecutable(installFolder: Path, name: str) -> str:
+def findExecutable(installFolder: Path, name: str, *, bundledFolder: Path | None = None) -> str:
     exe = f"{name}.exe" if sys.platform == "win32" else name
     candidate = installFolder / exe
     if candidate.is_file():
         return toPosixPath(candidate)
     found = shutil.which(name)
-    return toPosixPath(found) if found else ""
+    if found:
+        return toPosixPath(found)
+    if bundledFolder is not None:
+        candidate = bundledFolder / exe
+        if candidate.is_file():
+            return toPosixPath(candidate)
+    return ""
 
 
 def deletePath(path: Path) -> None:

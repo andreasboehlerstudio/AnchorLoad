@@ -10,7 +10,7 @@ from app.i18n import N
 
 from app.config.cfg import ConfigItem
 from app.config.serializers import PathSerializer
-from app.config.paths import APP_DATA_DIR
+from app.config.paths import APP_DATA_DIR, STREAMING_COMPONENTS_DIR
 from app.models.pack import BinaryRuntime, PackConfig, VersionInfo
 from app.platform.android import IS_ANDROID, nativeLibraryDir
 from app.platform.arch import MACHINE_ARCH
@@ -81,7 +81,7 @@ class FFmpegRuntime(BinaryRuntime):
                 return ""
             binary = Path(nativeDir) / "libffmpeg.so"
             return str(binary) if binary.exists() else ""
-        return findExecutable(self.installFolder(), "ffmpeg")
+        return findExecutable(self.installFolder(), "ffmpeg", bundledFolder=STREAMING_COMPONENTS_DIR / "ffmpeg")
 
     def ffprobePath(self) -> str:
         if IS_ANDROID:
@@ -90,13 +90,15 @@ class FFmpegRuntime(BinaryRuntime):
                 return ""
             binary = Path(nativeDir) / "libffprobe.so"
             return str(binary) if binary.exists() else ""
-        return findExecutable(self.installFolder(), "ffprobe")
+        return findExecutable(self.installFolder(), "ffprobe", bundledFolder=STREAMING_COMPONENTS_DIR / "ffmpeg")
 
     async def probeVersion(self) -> VersionInfo:
         path = self.path()
         if not path:
             return VersionInfo("")
         versionFile = self.installFolder() / "VERSION"
+        if Path(path).parent == STREAMING_COMPONENTS_DIR / "ffmpeg":
+            versionFile = Path(path).with_name("VERSION")
         if versionFile.is_file():
             tag = versionFile.read_text().strip()
             if tag:

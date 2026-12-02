@@ -21,6 +21,7 @@ EXECUTABLE_DIR = (
 )
 
 APP_DIR = EXECUTABLE_DIR.parent.parent if sys.platform == "darwin" else EXECUTABLE_DIR
+STREAMING_COMPONENTS_DIR = EXECUTABLE_PATH.parent / "components" / "streaming"
 
 APP_DATA_DIR = (
     EXECUTABLE_DIR / "AnchorLoad"

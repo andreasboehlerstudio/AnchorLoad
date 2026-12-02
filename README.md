@@ -21,6 +21,7 @@ AnchorLoad is an open-source fork of [Ghost Downloader 3 by XiaoYouChR](https://
 | Hoster accounts | Resolves links through DDownload or LinkSnappy. Credentials use the Windows Credential Manager. A native transfer can renew an expired link when the provider can supply a replacement. |
 | DLC and plug-ins | Reads DLC files through a separate pyLoad runtime. The external DLC key service must be reachable. For additional hosters, the bundled JDownloader engine provides its original account manager and plug-ins. Provider availability and account limits vary. |
 | YouTube | Downloads supported public videos. Optional media components can be installed from Settings. Joining the audio and video streams requires FFmpeg. |
+| HLS and DASH | Paste the manifest URL in **Direct link**. The Windows full edition includes N_m3u8DL-RE and FFmpeg for direct use. |
 | Music recording | Open a Spotify share link in the desktop app and record what plays on that PC in real time. Choose MP3, AAC, FLAC or WAV. Spytify provides the per-application recorder and encoder. |
 
 The compact Windows edition fetches additional hoster components on first use. Both editions run locally. Place new releases in their own folder and retain your user profile.

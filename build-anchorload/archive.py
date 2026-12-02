@@ -12,7 +12,7 @@ def files(source, members):
             yield root
         else:
             for path in sorted(root.rglob('*')):
-                if path.is_file() and path.suffix not in {'.pyc', '.pyo'} and '__pycache__' not in path.parts:
+                if path.is_file() and path.suffix != '.pyo':
                     yield path
 
 
@@ -20,20 +20,26 @@ parser = argparse.ArgumentParser()
 parser.add_argument('stage', choices=['static', 'release'])
 parser.add_argument('folder', type=Path)
 parser.add_argument('archive', type=Path)
-parser.add_argument('--compact', action='store_true', help='Exclude the optional JDownloader and Java archives')
-parser.add_argument('--add-hoster', action='store_true', help='Add the optional archives to a copy of a compact static ZIP')
+parser.add_argument('--compact', action='store_true', help='Exclude the full edition components')
+parser.add_argument('--add-full-components', action='store_true', help='Add the full edition components to a copy of a compact static ZIP')
 opts = parser.parse_args()
-hoster = ['components/jd-engine.zip', 'components/temurin-jre.zip']
+fullComponents = ['components/jd-engine.zip', 'components/temurin-jre.zip', 'components/streaming']
+streaming = [f'components/streaming/{name}' for name in (
+    'ffmpeg/ffmpeg.exe', 'ffmpeg/ffprobe.exe', 'ffmpeg/VERSION', 'ffmpeg/LICENSE.txt',
+    'ffmpeg/GPL-3.0.txt',
+    'm3u8/N_m3u8DL-RE.exe', 'm3u8/LICENSE.txt',
+)]
 members = ['components', 'runtime', 'pyload-runtime'] if opts.stage == 'static' else ['app', 'features', 'Ghost-Downloader-3.py', 'anchorload_start.py', 'AnchorLoad.exe', 'LICENSE', 'versions.json']
 if opts.stage == 'release':
-    if opts.add_hoster:
-        members += hoster
+    if opts.add_full_components:
+        members += fullComponents
     members += [extra.name for extra in opts.folder.glob('*.txt')]
     members += [extra.name for extra in opts.folder.glob('*.md')]
 
 with zipfile.ZipFile(opts.archive, 'w' if opts.stage == 'static' else 'a', compression=zipfile.ZIP_DEFLATED, compresslevel=3, allowZip64=True) as archive:
     for path in files(opts.folder, members):
-        if opts.compact and path.relative_to(opts.folder).as_posix() in hoster:
+        relative = path.relative_to(opts.folder)
+        if opts.compact and any(relative.is_relative_to(component) for component in fullComponents):
             continue
         compression = zipfile.ZIP_STORED if path.suffix.lower() in {'.zip', '.jar', '.jpg', '.png', '.webp', '.crx'} else zipfile.ZIP_DEFLATED
         archive.write(path, 'AnchorLoad/' + path.relative_to(opts.folder).as_posix(), compress_type=compression)
@@ -43,7 +49,7 @@ if opts.stage == 'release':
         names = archive.namelist()
         assert len(names) == len(set(names))
         assert archive.testzip() is None
-        assert all(('AnchorLoad/' + name in names) == (not opts.compact) for name in hoster)
+        assert all(('AnchorLoad/' + name in names) == (not opts.compact) for name in (*fullComponents[:2], *streaming))
         assert all('AnchorLoad/' + name in names for name in (
             'AnchorLoad.exe', 'pyload-runtime/python.exe', 'runtime/pythonw.exe', 'app/hafen/jdbridge.py',
             'app/hafen/providers.py', 'app/hafen/AnchorLoadQueue.jar', 'app/hafen/task_tracking.py',

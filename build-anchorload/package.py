@@ -74,6 +74,17 @@ def package_app(source, project, icon):
     if icon:
         options.append(f'/win32icon:{icon}')
     subprocess.run([compiler, *options, str(HERE / 'Launcher.cs')], check=True)
+    python = project / 'runtime' / 'python.exe'
+    if python.is_file():
+        sitePackages = Path('runtime/Lib/site-packages')
+        startupFolders = (Path('app'), Path('features'), *(sitePackages / package for package in (
+            'qfluentwidgets', 'qframelesswindow', 'loguru',
+        )))
+        # Hash validation keeps the caches usable after extracting the ZIP with a different timestamp.
+        subprocess.run([str(python.resolve()), '-E', '-s', '-m', 'compileall', '-q',
+                        '--invalidation-mode', 'checked-hash',
+                        *(str(folder) for folder in startupFolders if (project / folder).is_dir())],
+                       cwd=project, check=True)
 
 
 if __name__ == '__main__':

@@ -16,7 +16,7 @@ from app.config.cfg import (
 from app.i18n import N
 
 from app.config.serializers import PathSerializer
-from app.config.paths import APP_DATA_DIR
+from app.config.paths import APP_DATA_DIR, STREAMING_COMPONENTS_DIR
 from app.install import installArchive
 from app.models.pack import BinaryRuntime, PackConfig
 from app.platform.android import IS_ANDROID, nativeLibraryDir
@@ -161,7 +161,7 @@ class M3U8Runtime(BinaryRuntime):
                 return ""
             binary = Path(nativeDir) / "libnm3u8dlre.so"
             return str(binary) if binary.exists() else ""
-        return findExecutable(self.installFolder(), "N_m3u8DL-RE")
+        return findExecutable(self.installFolder(), "N_m3u8DL-RE", bundledFolder=STREAMING_COMPONENTS_DIR / "m3u8")
 
     async def fetchLatestVersion(self) -> str:
         return (await fetchLatestRelease(M3U8_REPO)).version

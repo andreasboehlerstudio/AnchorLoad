@@ -1,7 +1,7 @@
 YEAR = 2026
 AUTHOR = "XiaoYouChR"
 VERSION = "4.6.3"
-APP_VERSION = "0.1.1"
+APP_VERSION = "0.1.2"
 PROJECT_URL = "https://github.com/andreasboehlerstudio/AnchorLoad"
 RELEASES_URL = PROJECT_URL + "/releases"
 BUILD_VERSION = VERSION.split("-")[0]

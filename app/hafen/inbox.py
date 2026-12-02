@@ -425,16 +425,18 @@ class Inbox(QScrollArea):
             return
         methods = [DIRECT, SNAPPY, DDE, PLUGINS]
         selected = self.method.currentData()
-        if selected == DIRECT:
+        if selected in (DIRECT, PLUGINS):
             selected = self.suggestedMethod(entry.url for entry in entries)
+        if selected == PLUGINS:
+            selected = DIRECT
         method = self.chooseMethod(
             ui("In Warteschlange übernehmen", "Add to queue"),
-            ui("{0} Dateien über diesen Downloadweg vorbereiten", "Prepare {0} files using this download method").format(len(entries)),
+            ui("Downloadweg für {0} Dateien wählen. JDownloader startet nur bei Auswahl seiner Plug-ins.",
+               "Choose a download method for {0} files. JDownloader only starts if you select its plug-ins.").format(len(entries)),
             methods, selected,
         )
         if not method:
             return
-        self.method.setCurrentIndex(self.method.findData(method))
         ids_by_url = {}
         for entry in entries:
             ids_by_url.setdefault(entry.url, []).append(entry.entry_id)
@@ -520,9 +522,10 @@ class Inbox(QScrollArea):
                 self.showRecorder(entries[0])
                 return
         containers = [(v, localContainer(v)) for v in entries]
-        if method != PLUGINS and any(path for _, path in containers):
-            self.source.setPlainText("\n".join(v for v, path in containers if path is None))
-            self.importFiles([path for _, path in containers if path])
+        files = [path for _, path in containers if path is not None]
+        if files:
+            self.source.setPlainText("\n".join(value for value, path in containers if path is None))
+            self.importFiles(files)
             return
         if method == DIRECT:
             suggested = self.suggestedMethod(entries)
@@ -543,12 +546,8 @@ class Inbox(QScrollArea):
             from app.hafen.jdbridge import Runtime
             def submit():
                 runtime = Runtime()
-                urls = [v for v, path in containers if path is None]
-                for batch in linkBatches(urls):
+                for batch in linkBatches(entries):
                     runtime.add_links(batch)
-                for _, path in containers:
-                    if path is not None:
-                        runtime.add_dlc(path)
             self.run(submit, lambda _: self.status.setText(ui("An den Plug-in-Linksammler übergeben. Dort kannst du die Downloads starten.", 'Sent to the link grabber. Choose which items to queue in Downloads.')),
                      ui("Übergabe an die Plug-in-Engine …", 'Sending links to the plug-in manager …'))
             return

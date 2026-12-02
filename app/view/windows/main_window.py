@@ -29,10 +29,8 @@ from app.models.task import TaskError, TaskStatus
 from app.services.port_listener import PortListener
 from app.signal_bus import signalBus
 from app.view.components.labels import IconBodyLabel
-from app.view.pages.task_page import TaskPage
 from app.hafen.inbox import Inbox, ICON, localContainer
 from app.hafen.package_store import PackageStore
-from app.hafen.package_view import PackageView
 
 if sys.platform == "darwin":
     import Cocoa
@@ -198,6 +196,8 @@ class MainWindow(MSFluentWindow):
 
     def showPackages(self, container_id=None) -> None:
         def create():
+            from app.hafen.package_view import PackageView
+
             view = PackageView(self._packageStore, parent=self)
             view.prepareRequested.connect(self._pages["AnchorLoadInbox"].preparePackage)
             return view
@@ -220,6 +220,8 @@ class MainWindow(MSFluentWindow):
             )
 
     def showTasks(self) -> None:
+        from app.view.pages.task_page import TaskPage
+
         self._showPage("TaskPage", lambda: TaskPage(
             self._taskService, self._featureService,
             self._categoryService, self._speedMeter, self._plan, parent=self, afterQueue=self._afterQueue,
