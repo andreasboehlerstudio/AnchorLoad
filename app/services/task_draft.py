@@ -46,6 +46,7 @@ class TaskDraft:
         self._items: list[DraftItem] = []
         self._baseOptions: dict[str, Any] = {}
         self._providerLinks: dict[str, tuple[str, str]] = {}
+        self._packageEntries: dict[str, list[str]] = {}
 
     def setProviderLinks(self, links: dict[str, tuple[str, str]]) -> None:
         self._providerLinks.update(links)
@@ -130,7 +131,10 @@ class TaskDraft:
                     item.parseId = ""
             for url in urls[newStart:newEnd]:
                 provider, transfer = sources.get(url, ("", ""))
-                item = DraftItem(url=url, dlcEntryIds=bound.get(url, []), providerName=provider, transferUrl=transfer)
+                pending = self._packageEntries.pop(url, [])
+                item = DraftItem(url=url, dlcEntryIds=bound.get(url, []) + pending, providerName=provider, transferUrl=transfer)
+                if pending:
+                    self.packageStateChanged.emit(pending, "prepared", "")
                 self._submit(item)
                 if item.error is not None:
                     submitErrors.append((url, item.error))
@@ -143,17 +147,23 @@ class TaskDraft:
         self.itemsChanged.emit()
 
     def attachPackageEntries(self, byUrl: dict[str, list[str]]) -> None:
-        ready, failed = [], []
-        for item in self._items:
-            entryIds = byUrl.get(item.url)
-            if not entryIds:
+        changed = []
+        for url, entryIds in byUrl.items():
+            item = self.itemByUrl(url)
+            if item is None:
+                self._packageEntries[url] = list(dict.fromkeys([*self._packageEntries.get(url, []), *entryIds]))
                 continue
+            wasGrouped = bool(item.dlcEntryIds)
             item.dlcEntryIds = list(dict.fromkeys([*item.dlcEntryIds, *entryIds]))
-            (ready if item.error is None else failed).extend(entryIds)
-        if ready:
-            self.packageStateChanged.emit(ready, "prepared", "")
-        if failed:
-            self.packageStateChanged.emit(failed, "failed", "Der Downloadlink konnte nicht gelesen werden.")
+            if not wasGrouped or item.error:
+                if item.parseId:
+                    self._coroutineRunner.cancel(item.parseId)
+                item.task = None
+                changed.append(item)
+            else:
+                self.packageStateChanged.emit(entryIds, "prepared", "")
+        if changed:
+            self._resubmit(changed)
 
     def refresh(self, url: str) -> None:
         item = self.itemByUrl(url)
@@ -180,7 +190,8 @@ class TaskDraft:
             item.parseId = self._coroutineRunner.submit(
                 self._featureService.parse(
                     TaskOptions.fromOptions({**self._baseOptions, "url": item.url,
-                                             "providerName": item.providerName, "transferUrl": item.transferUrl})
+                                             "providerName": item.providerName, "transferUrl": item.transferUrl,
+                                             "shouldRequireFile": bool(item.dlcEntryIds)})
                 ),
                 done=self._onParsed,
                 failed=self._onParseFailed,
@@ -260,6 +271,7 @@ class TaskDraft:
                 item.parseId = ""
         self._items.clear()
         self._providerLinks.clear()
+        self._packageEntries.clear()
         self.itemsCleared.emit()
         self.parsingBusyChanged.emit(self._isParsing())
 
@@ -307,7 +319,9 @@ class TaskDraft:
 
     def _onParseFailed(self, error, item: DraftItem) -> None:
         if item.dlcEntryIds and (item.confirmedOptions is not None or item.parseId):
-            self.packageStateChanged.emit(item.dlcEntryIds, "failed", "Der Downloadlink konnte nicht gelesen werden.")
+            from app.i18n import toLocalizedError
+            detail = toLocalizedError(error) if isinstance(error, TaskError) else "Der Downloadlink konnte nicht gelesen werden."
+            self.packageStateChanged.emit(item.dlcEntryIds, "failed", detail)
         if item.confirmedOptions is not None:
             item.confirmedOptions = None
             item.parseId = ""

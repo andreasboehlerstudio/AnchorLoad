@@ -130,13 +130,14 @@ class TaskPage(QWidget):
     ROW_SPACING = 8
     VIEWPORT_BUFFER = 5
 
-    def __init__(self, taskService, featureService, categoryService, speedMeter, plan=None, parent=None):
+    def __init__(self, taskService, featureService, categoryService, speedMeter, plan=None, parent=None, *, afterQueue=None):
         super().__init__(parent)
         self._taskService = taskService
         self._featureService = featureService
         self._categoryService = categoryService
         self._speedMeter = speedMeter
         self._plan = plan
+        self._afterQueue = afterQueue
         self._filterMode = FilterMode.ALL
         self._categoryFilter = ""
         self._sortField = SortField.CREATED_AT
@@ -278,6 +279,22 @@ class TaskPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.toolBar)
+        if self._afterQueue is not None:
+            from app.hafen.language import ui
+            from qfluentwidgets import CheckBox
+
+            action = CheckBox(ui("Nach Downloads herunterfahren", "Shut down after downloads"), self)
+            action.setToolTip(ui("Einmalig nach dem erfolgreichen Abschluss. 60 Sekunden Zeit zum Abbrechen.",
+                                 "One-time action after successful completion. You have 60 seconds to cancel."))
+            action.setChecked(self._afterQueue.armed)
+            self._shutdownAction = action
+            action.toggled.connect(self._toggleShutdown)
+            self._afterQueue.changed.connect(self._syncShutdown)
+            actionRow = QHBoxLayout()
+            actionRow.setContentsMargins(PAGE_MARGIN, 0, PAGE_MARGIN, 7)
+            actionRow.addWidget(action)
+            actionRow.addStretch()
+            layout.addLayout(actionRow)
         sections = QSplitter(Qt.Orientation.Vertical, self)
         sections.setChildrenCollapsible(False)
         sections.addWidget(self.scrollArea)
@@ -287,6 +304,13 @@ class TaskPage(QWidget):
         sections.setStretchFactor(1, 1)
         layout.addWidget(sections, 1)
         self.hosterQueue.rowsVisibleChanged.connect(self._refreshList)
+
+    def _toggleShutdown(self, armed):
+        if self._afterQueue.armed != armed:
+            (self._afterQueue.arm if armed else self._afterQueue.cancel)()
+
+    def _syncShutdown(self):
+        self._shutdownAction.setChecked(self._afterQueue.armed)
 
     def _bind(self) -> None:
         self._taskService.taskAdded.connect(self._onTaskAdded, owner=self)

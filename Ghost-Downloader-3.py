@@ -134,10 +134,21 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
         gc.collect()
         emptyWorkingSetIfIdle()
 
+    afterQueue = None
+    if sys.platform == "win32":
+        from app.hafen.hoster_queue import HosterQueue
+        from app.hafen.queue_shutdown import QueueShutdown
+
+        afterQueue = QueueShutdown(lambda: taskService.tasks, HosterQueue().read, application)
+        taskService.taskQueued.connect(lambda _task: afterQueue.check())
+        taskService.taskStarted.connect(lambda _task: afterQueue.check())
+        application.aboutToQuit.connect(afterQueue.cancel)
+
     def createWindow() -> MainWindow:
         nonlocal window
         from app.view.windows.main_window import MainWindow
-        window = MainWindow(taskService, featureService, browserService, engine.browserListener, engine.aria2RpcListener, engine.categoryService, speedMeter, coroutineRunner, plan, updateService)
+        window = MainWindow(taskService, featureService, browserService, engine.browserListener, engine.aria2RpcListener,
+                            engine.categoryService, speedMeter, coroutineRunner, plan, updateService, afterQueue=afterQueue)
         window.destroyed.connect(onWindowDestroyed)
         return window
 

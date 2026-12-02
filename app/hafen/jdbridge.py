@@ -147,7 +147,7 @@ class Runtime:
         """Focus the local plugin window. Account management includes special login flows."""
         self._invoke(["-focus"])
 
-    def add_links(self, urls):
+    def _checkedLinks(self, urls):
         if isinstance(urls, str):
             urls = urls.splitlines()
         links = [item.strip() for item in urls if item.strip()]
@@ -157,7 +157,40 @@ class Runtime:
             parsed = urlsplit(link)
             if parsed.scheme.lower() not in ("http", "https", "ftp") or not parsed.hostname:
                 raise ValueError("Hoster-Links müssen mit https://, http:// oder ftp:// beginnen.")
+        return links
+
+    def add_links(self, urls):
+        links = self._checkedLinks(urls)
         self._invoke(["-focus", "-add-links", *links])
+
+    def collect_links(self, urls):
+        """Ask the bundled link grabber to inspect links with auto-start and auto-confirm disabled."""
+        links = self._checkedLinks(urls)
+        payload = "\n".join(links).encode("utf-8")
+        if len(payload) > 1024 * 1024:
+            raise RuntimeError("Die Hoster-Linkliste ist zu groß.")
+        self._invoke(["-focus"])
+        folder = self.engine / "cfg" / "anchorload-queue"
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = folder / uuid.uuid4().hex
+        staging, message, receipt = (stem.with_suffix(f".{suffix}") for suffix in ("tmp", "links", "reply"))
+        try:
+            staging.write_bytes(payload)
+            staging.replace(message)
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                try:
+                    accepted = receipt.read_text(encoding="ascii")
+                except FileNotFoundError:
+                    time.sleep(.2)
+                    continue
+                if accepted == "accepted":
+                    return
+                raise RuntimeError("Der Hoster-Linksammler hat die Liste abgelehnt.")
+            raise RuntimeError("Der Hoster-Linksammler antwortet nicht. Bitte das Plug-in-Fenster beenden und neu öffnen.")
+        finally:
+            for path in (staging, message, receipt):
+                path.unlink(missing_ok=True)
 
     def add_dlc(self, path):
         source = Path(path).resolve(strict=True)

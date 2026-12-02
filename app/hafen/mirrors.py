@@ -1,4 +1,5 @@
 """Dialog for adding a single verified mirror download to the native queue."""
+from app.hafen.language import ui
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -19,8 +20,8 @@ class MirrorDialog(QDialog):
         self.setWindowTitle("Spiegel-Download")
         self.resize(550, 360)
         layout = QVBoxLayout(self)
-        intro = QLabel("Gib die direkten Dateilinks in der gewünschten Reihenfolge ein. "
-                       "Bei einem Übertragungs- oder Prüffehler versucht AnchorLoad den nächsten Spiegel.")
+        intro = QLabel(ui("Gib die direkten Dateilinks in der gewünschten Reihenfolge ein. "
+                       "Bei einem Übertragungs- oder Prüffehler versucht AnchorLoad den nächsten Spiegel.", 'Enter direct file URLs in the order you want to try them. AnchorLoad uses the next mirror if the transfer or checksum fails.'))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         form = QFormLayout()
@@ -32,8 +33,8 @@ class MirrorDialog(QDialog):
         self.digest.setPlaceholderText("SHA-256 vom Anbieter der Originaldatei")
         form.addRow("Erwarteter SHA-256", self.digest)
         self.destination = QLineEdit()
-        self.destination.setPlaceholderText("Vollständiger Pfad zur neuen Datei")
-        browse = QPushButton("Auswählen …")
+        self.destination.setPlaceholderText(ui("Vollständiger Pfad zur neuen Datei", 'Full path of the new file'))
+        browse = QPushButton(ui("Auswählen …", 'Browse …'))
         browse.clicked.connect(self.choose_file)
         destination_row = QHBoxLayout()
         destination_row.addWidget(self.destination, 1)
@@ -56,7 +57,7 @@ class MirrorDialog(QDialog):
         except ValueError:
             suggestion = ""
         suggested_path = Path(currentOutputFolder()) / toSafeFilename(suggestion, fallback="download.bin")
-        path, _ = QFileDialog.getSaveFileName(self, "Neue Zieldatei wählen",
+        path, _ = QFileDialog.getSaveFileName(self, ui("Neue Zieldatei wählen", 'Choose a new destination file'),
                                               self.destination.text().strip() or str(suggested_path))
         if path:
             self.destination.setText(path)

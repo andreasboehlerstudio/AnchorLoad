@@ -26,6 +26,12 @@ PERMANENT_STATUS = frozenset({400, 401, 403, 404, 405, 410, 451})
 FATAL_IO_ERRNO = frozenset({errno.ENOSPC, errno.EDQUOT, errno.EROFS, errno.EIO})
 
 
+def requireFileResponse(headers):
+    value = bytes(headers.get("content-type") or b"")
+    if value.split(b";", 1)[0].strip().lower() in {b"text/html", b"application/xhtml+xml"}:
+        raise TaskError("Der Server liefert eine Webseite statt der Datei. Wähle die Hoster-Plug-ins, das passende Downloadkonto oder einen direkten Dateilink.")
+
+
 class PermanentDownloadError(Exception):
     def __init__(self, status: int):
         super().__init__(f"HTTP {status}")
@@ -101,6 +107,7 @@ class HttpTaskStep(TaskStep):
     headers: dict[str, str] = field(default_factory=dict)
     clientProfile: str = ""
     userAgent: str = ""
+    shouldRequireFile: bool = False
     subworkerCount: int = 8
     canUseRangeRequests: bool = False
     httpByteOffset: int = 0
@@ -537,6 +544,9 @@ class HttpTaskStep(TaskStep):
                            shouldVerifySsl=True if getattr(self.task, "providerName", "") else None)
 
     def _checkEntity(self, response, status):
+        if status in {200, 206} and (self.shouldRequireFile or self.task.dlcEntryIds
+                                     or getattr(self.task, "providerName", "")):
+            requireFileResponse(response.headers)
         if not getattr(self.task, "providerName", ""):
             return
         if status == 412:

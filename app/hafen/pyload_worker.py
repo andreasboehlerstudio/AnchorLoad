@@ -1,8 +1,50 @@
-"""Private process which runs the upstream pyLoad Core and its stock DLC plugin."""
+"""Use the upstream pyLoad DLC decoder with a bounded HTTPS key request."""
 import base64
 import json
+import re
 import sys
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+KEY_SERVICE = "https://service.jdownloader.org/dlcrypt/service.php"
+
+
+class KeyServiceUnavailable(Exception):
+    pass
+
+
+class KeyRejected(Exception):
+    pass
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class KeyService:
+    def load(self, plugin_url):
+        # pyLoad supplies the encoded DLC trailer through its legacy URL template.
+        key = plugin_url.partition("&data=")[2]
+        if not re.fullmatch(r"[A-Za-z0-9+/=]{88}", key):
+            raise ValueError("Invalid DLC key block.")
+        query = urlencode({"srcType": "dlc", "destType": "pylo", "data": key})
+        request = Request(f"{KEY_SERVICE}?{query}", headers={"User-Agent": "AnchorLoad/0.1"})
+        try:
+            with build_opener(NoRedirect()).open(request, timeout=10) as response:
+                body = response.read(8193)
+        except HTTPError as exc:
+            if exc.code in (400, 404, 422):
+                raise KeyRejected from None
+            raise KeyServiceUnavailable from None
+        except (URLError, OSError):
+            raise KeyServiceUnavailable from None
+        if len(body) > 8192 or not re.search(br"<rc>\s*[^<]+\s*</rc>", body):
+            raise KeyRejected
+        return body.decode("ascii", "replace")
 
 
 def optional_text(node, tag):
@@ -33,40 +75,23 @@ def describe_packages(content, parsed):
 
 
 def read_packages(profile, filename):
-    from pyload.core import Core
-    from pyload.core.datatypes.pyfile import PyFile
+    from pyload.plugins.containers.DLC import DLCDecrypter
 
-    profile = Path(profile).resolve()
-    copied_container = Path(filename).resolve()
-    core = Core(str(profile / "config"), str(profile / "temp"), str(profile / "storage"))
-    # Constructing the core loads its installed plugins. The web server and
-    # download scheduler only run when Core.start() is called.
-    pyfile = PyFile(core.files, -1, str(copied_container), copied_container.name,
-                    0, 0, "", "DLC", -1, -1)
+    parse = DLCDecrypter._parse_packages
+    groups = []
+
+    def capture_metadata(content):
+        parsed = parse(content)
+        groups.extend(describe_packages(content, parsed))
+        return parsed
+
+    # Keep the stock XML decoder while retaining metadata the plugin drops.
+    DLCDecrypter._parse_packages = staticmethod(capture_metadata)
     try:
-        pyfile.init_plugin()
-        pyfile.plugin.setup()
-        from pyload.plugins.containers.DLC import DLCDecrypter
-
-        # The pinned stock plugin discards filename and size at this boundary.
-        # Observe its already decrypted XML in this single-use worker, without
-        # duplicating crypto, changing any requests, or patching installed files.
-        parse = DLCDecrypter._parse_packages
-        groups = []
-
-        def capture_metadata(content):
-            parsed = parse(content)
-            groups.extend(describe_packages(content, parsed))
-            return parsed
-
-        DLCDecrypter._parse_packages = staticmethod(capture_metadata)
-        try:
-            pyfile.plugin.decrypt(pyfile)
-        finally:
-            DLCDecrypter._parse_packages = staticmethod(parse)
-        return groups
+        DLCDecrypter(KeyService()).decrypt(Path(filename).read_bytes())
     finally:
-        pyfile.release()
+        DLCDecrypter._parse_packages = staticmethod(parse)
+    return groups
 
 
 def read_container(profile, filename):

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.hafen.language import ui
+
 import sys
 from collections.abc import Callable
 from functools import cached_property
@@ -97,6 +99,8 @@ class MainWindow(MSFluentWindow):
         plan: Plan,
         updateService: UpdateService | None = None,
         parent: QWidget | None = None,
+        *,
+        afterQueue=None,
     ) -> None:
         self._isGeometryRestored = False
         self._isBackgroundEffectDirty = False
@@ -114,6 +118,7 @@ class MainWindow(MSFluentWindow):
         self._speedMeter = speedMeter
         self._updateService = updateService
         self._plan = plan
+        self._afterQueue = afterQueue
         self.setMicaEffectEnabled(False)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
@@ -147,27 +152,27 @@ class MainWindow(MSFluentWindow):
 
     def _initLayout(self) -> None:
         self.navigationInterface.addItem(
-            routeKey="AnchorLoadInbox", icon=FluentIcon.FOLDER_ADD, text="Eingang",
+            routeKey="AnchorLoadInbox", icon=FluentIcon.FOLDER_ADD, text=ui("Eingang", 'Inbox'),
             onClick=self.showInbox, position=NavigationItemPosition.TOP,
         )
         self.navigationInterface.addItem(
-            routeKey="DlcPackageView", icon=FluentIcon.FOLDER, text="Pakete",
-            onClick=self.showPackages, position=NavigationItemPosition.TOP,
+            routeKey="DlcPackageView", icon=FluentIcon.FOLDER, text=ui("Pakete", "Packages"),
+            onClick=lambda: self.showPackages(), position=NavigationItemPosition.TOP,
         )
         self.navigationInterface.addItem(
-            routeKey="RecordingPage", icon=FluentIcon.MUSIC, text="Musikaufnahme",
-            onClick=self.showRecorder, position=NavigationItemPosition.TOP,
+            routeKey="RecordingPage", icon=FluentIcon.MUSIC, text="Audio",
+            onClick=lambda: self.showRecorder(), position=NavigationItemPosition.TOP,
         )
         self.navigationInterface.addItem(
             routeKey="TaskPage", icon=FluentIcon.DOWNLOAD, text="Downloads",
             onClick=self.showTasks, position=NavigationItemPosition.TOP,
         )
         self.navigationInterface.addItem(
-            routeKey="addTaskButton", icon=FluentIcon.ADD, text="Direktlink",
+            routeKey="addTaskButton", icon=FluentIcon.ADD, text=ui("Direktlink", 'Direct link'),
             selectable=False, onClick=lambda: self.openDownloadDraft([]), position=NavigationItemPosition.TOP,
         )
         self.navigationInterface.addItem(
-            routeKey="anchorLoadSupport", icon=FluentIcon.HEART, text="Unterstützen",
+            routeKey="anchorLoadSupport", icon=FluentIcon.HEART, text=ui("Spenden", "Donate"),
             selectable=False, onClick=lambda: QDesktopServices.openUrl(QUrl(DONATE_URL)),
             position=NavigationItemPosition.BOTTOM,
         )
@@ -180,7 +185,8 @@ class MainWindow(MSFluentWindow):
     def showInbox(self) -> None:
         self._showPage("AnchorLoadInbox", lambda: Inbox(
             self._coroutineRunner, self.openDownloadDraft, parent=self,
-            packageStore=self._packageStore, showPackages=self.showPackages, showRecorder=self.showRecorder,
+            packageStore=self._packageStore, showPackages=self.showPackages,
+            showRecorder=self.showRecorder, showTasks=self.showTasks,
         ))
 
     def showRecorder(self, link=None):
@@ -206,8 +212,8 @@ class MainWindow(MSFluentWindow):
             routeKey = PageClass.__name__
             self.navigationInterface.addItem(
                 routeKey=routeKey, icon=PageClass.icon,
-                text=QCoreApplication.translate("PackPage", PageClass.title),
-                onClick=lambda cls=PageClass, key=routeKey: self._showPage(
+                text=ui("Katalog", "Catalog") if routeKey == "CatalogPage" else QCoreApplication.translate("PackPage", PageClass.title),
+                onClick=lambda _clicked=False, *, cls=PageClass, key=routeKey: self._showPage(
                     key, lambda: self._featureService.createPage(cls, parent=self),
                 ),
                 position=NavigationItemPosition.TOP,
@@ -216,7 +222,7 @@ class MainWindow(MSFluentWindow):
     def showTasks(self) -> None:
         self._showPage("TaskPage", lambda: TaskPage(
             self._taskService, self._featureService,
-            self._categoryService, self._speedMeter, self._plan, parent=self,
+            self._categoryService, self._speedMeter, self._plan, parent=self, afterQueue=self._afterQueue,
         ))
 
     def showSettings(self) -> None:
@@ -316,10 +322,11 @@ class MainWindow(MSFluentWindow):
         dialog = self._draftDialog
         if providerLinks:
             self._draft.setProviderLinks(providerLinks)
-        if urls:
-            dialog.addUrls(urls)
         if dlcEntries:
             self._draft.attachPackageEntries(dlcEntries)
+            dialog.setQueueOnly()
+        if urls:
+            dialog.addUrls(urls)
         if not dialog.isVisible():
             dialog.showMask()
 
@@ -407,7 +414,7 @@ class MainWindow(MSFluentWindow):
             position=InfoBarPosition.BOTTOM_RIGHT,
             parent=self,
         )
-        releaseButton = PrimaryPushButton(FluentIcon.DOWNLOAD, "AnchorLoad-Releases öffnen")
+        releaseButton = PrimaryPushButton(FluentIcon.DOWNLOAD, ui("AnchorLoad-Releases öffnen", 'Open AnchorLoad releases'))
         releaseButton.clicked.connect(lambda: (infoBar.close(), QDesktopServices.openUrl(QUrl(RELEASES_URL))))
         infoBar.addWidget(releaseButton)
         sponsorButton = PushButton(FluentIcon.HEART, self.tr("请作者喝咖啡"))
@@ -530,6 +537,8 @@ class MainWindow(MSFluentWindow):
         event.accept()
         if mode == CloseMode.QUIT:
             QApplication.quit()
+        else:
+            self._pages["AnchorLoadInbox"].closeClickLoad()
 
     def setVisible(self, visible: bool) -> None:
         # 主窗口隐藏时 setGeometry 不传给原生窗口，事件循环一跑就被改回，所以在首次显示前设置

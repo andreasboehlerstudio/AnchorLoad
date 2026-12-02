@@ -17,18 +17,17 @@ const galleries = {
   }
 };
 
-const translations = Array.from(document.querySelectorAll("[data-en]"), node => ({node, de: node.textContent, en: node.dataset.en}));
-const labels = Array.from(document.querySelectorAll("[data-en-label]"), node => ({node, de: node.getAttribute("aria-label"), en: node.dataset.enLabel}));
-const alternatives = Array.from(document.querySelectorAll("[data-en-alt]"), node => ({node, de: node.alt, en: node.dataset.enAlt}));
 const tabs = Array.from(document.querySelectorAll("[data-tab]"));
-let language = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "de";
-let gallery = "eingang";
+const language = document.documentElement.lang;
+const imageDirectory = language === "en" ? "../anchorload/" : "./anchorload/";
+if (language === "de" && new URLSearchParams(location.search).get("lang") === "en") {
+  location.replace("./en/" + location.hash);
+}
 function showGallery(name) {
-  gallery = name;
   const [description, alt] = galleries[name][language];
   document.getElementById("gallery-description").textContent = description;
   const image = document.getElementById("preview-image");
-  image.src = "./anchorload/" + name + ".png";
+  image.src = imageDirectory + name + ".png";
   image.alt = alt;
   document.getElementById("open-preview").href = image.src;
   document.getElementById("app-preview").setAttribute("aria-labelledby","tab-" + name);
@@ -38,25 +37,6 @@ function showGallery(name) {
     tab.tabIndex = active ? 0 : -1;
   }
 }
-function setLanguage(value, updateLocation) {
-  language = value;
-  document.documentElement.lang = value;
-  document.title = value === "en" ? "AnchorLoad · Download manager for Windows" : "AnchorLoad · Downloadmanager für Windows";
-  for (const item of translations) item.node.textContent = item[value];
-  for (const item of labels) item.node.setAttribute("aria-label",item[value]);
-  for (const item of alternatives) item.node.alt = item[value];
-  for (const button of document.querySelectorAll("[data-lang]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.lang === value));
-  }
-  if (updateLocation) {
-    const url = new URL(location.href);
-    if (value === "en") url.searchParams.set("lang",value);
-    else url.searchParams.delete("lang");
-    history.replaceState(null,"",url);
-  }
-  showGallery(gallery);
-}
-for (const button of document.querySelectorAll("[data-lang]")) button.addEventListener("click",() => setLanguage(button.dataset.lang,true));
 document.querySelector(".hero-product a").addEventListener("click",() => showGallery("pakete"));
 for (const tab of tabs) {
   tab.addEventListener("click",() => showGallery(tab.dataset.tab));
@@ -70,4 +50,4 @@ for (const tab of tabs) {
     showGallery(next.dataset.tab);
   });
 }
-setLanguage(language,false);
+showGallery("eingang");

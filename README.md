@@ -1,8 +1,8 @@
 # AnchorLoad
 
-A Windows download manager for direct links, DLC packages, hoster accounts and media. AnchorLoad builds on [Ghost Downloader](https://github.com/XiaoYouChR/Ghost-Downloader-3) and adds a persistent package view, native account handling and an optional JDownloader engine.
+AnchorLoad is an open-source fork of [Ghost Downloader 3 by XiaoYouChR](https://github.com/XiaoYouChR/Ghost-Downloader-3). It adds a package view for DLC and Click’n’Load, native hoster accounts and an optional JDownloader engine to the Windows download manager.
 
-[Download for Windows x64](https://github.com/andreasboehlerstudio/AnchorLoad/releases/latest/download/AnchorLoad-Windows-x64.zip) · [Project website](https://andreasboehlerstudio.github.io/AnchorLoad/) · [All release files](https://github.com/andreasboehlerstudio/AnchorLoad/releases/latest)
+[Download for Windows x64](https://github.com/andreasboehlerstudio/AnchorLoad/releases/latest/download/AnchorLoad-Windows-x64.zip) · [Website in English](https://andreasboehlerstudio.github.io/AnchorLoad/en/) · [Website auf Deutsch](https://andreasboehlerstudio.github.io/AnchorLoad/) · [All release files](https://github.com/andreasboehlerstudio/AnchorLoad/releases/latest)
 
 ![AnchorLoad showing the contents of a download package](docs/anchorload/pakete.png)
 

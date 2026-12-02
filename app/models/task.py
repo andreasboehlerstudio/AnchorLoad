@@ -105,6 +105,7 @@ class TaskOptions:
     file: RemoteFile | None = None
     providerName: str = ""
     transferUrl: str = field(default="", repr=False)
+    shouldRequireFile: bool = False
 
     @classmethod
     def fromOptions(cls, options: dict) -> TaskOptions:

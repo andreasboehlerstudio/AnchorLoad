@@ -5,14 +5,18 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QTreeWidgetItem, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CaptionLabel, CheckBox, PrimaryPushButton, TitleLabel, TreeWidget
 from app.hafen.package_store import RETRYABLE
+from app.hafen.language import ui
 
 
 PAGE_SIZE = 250
 STATE_LABELS = {
-    "imported": "Importiert", "resolving": "Links werden aufgelöst", "prepared": "Vorbereitet",
-    "waiting": "Wartet", "running": "Wird geladen", "paused": "Pausiert", "completed": "Fertig",
-    "failed": "Fehlgeschlagen", "handed_off": "Im Plug-in-Fenster", "cancelled": "Abgebrochen",
-    "removed": "Aus Downloadliste entfernt", "interrupted": "Vorbereitung unterbrochen",
+    "imported": ("Importiert", "Imported"), "resolving": ("Links werden aufgelöst", "Resolving links"),
+    "prepared": ("Vorbereitet", "Prepared"), "waiting": ("Wartet", "Waiting"),
+    "running": ("Wird geladen", "Downloading"), "paused": ("Pausiert", "Paused"),
+    "completed": ("Fertig", "Complete"), "failed": ("Fehlgeschlagen", "Failed"),
+    "handed_off": ("An Linksammler übergeben", "Sent to link grabber"), "cancelled": ("Abgebrochen", "Cancelled"),
+    "removed": ("Aus Downloadliste entfernt", "Removed from downloads"),
+    "interrupted": ("Vorbereitung unterbrochen", "Preparation interrupted"),
 }
 
 
@@ -26,27 +30,28 @@ def _bytes(value):
 
 def _progress(received, total):
     if total is None:
-        return f"{_bytes(received)} geladen" if received else "Größe unbekannt"
+        return ui("{0} geladen", "{0} downloaded").format(_bytes(received)) if received else ui("Größe unbekannt", "Unknown size")
     fraction = f"{min(100, received * 100 // total)} % · " if total else ""
     return f"{fraction}{_bytes(received)} / {_bytes(total)}"
 
 
 def _summary_text(summary):
-    status = STATE_LABELS.get(summary.state)
+    labels = STATE_LABELS.get(summary.state)
+    status = ui(*labels) if labels else ""
     if not status:
         parts = []
         if summary.running:
-            parts.append(f"{summary.running} aktiv")
+            parts.append(ui("{0} aktiv", "{0} active").format(summary.running))
         if summary.failed:
-            parts.append(f"{summary.failed} fehlgeschlagen")
-        status = " · ".join(parts) or ("Teilweise fertig" if summary.finished else "Gemischt")
+            parts.append(ui("{0} fehlgeschlagen", "{0} failed").format(summary.failed))
+        status = " · ".join(parts) or (ui("Teilweise fertig", "Partly complete") if summary.finished else ui("Gemischt", "Mixed"))
     if summary.known:
         size = _progress(summary.received, summary.total)
         if summary.known < summary.count:
-            size += f" (+{summary.count - summary.known} unbek.)"
+            size += ui(" (+{0} unbek.)", " (+{0} unknown)").format(summary.count - summary.known)
     else:
-        size = "Größe unbekannt"
-    return (summary.name, f"{summary.finished} / {summary.count} fertig", status, size)
+        size = ui("Größe unbekannt", 'Unknown size')
+    return (summary.name, ui("{0} / {1} fertig", "{0} / {1} complete").format(summary.finished, summary.count), status, size)
 
 
 class _Node(QTreeWidgetItem):
@@ -59,7 +64,7 @@ class _Node(QTreeWidgetItem):
         if kind in {"container", "package"}:
             self.setChildIndicatorPolicy(QTreeWidgetItem.ChildIndicatorPolicy.ShowIndicator)
         if kind == "more":
-            self.setText(0, "Weitere Dateien anzeigen …")
+            self.setText(0, ui("Weitere Dateien anzeigen …", 'Show more files …'))
 
     def show_text(self, texts):
         for column, value in enumerate(texts):
@@ -81,17 +86,17 @@ class PackageView(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(30, 26, 30, 24)
         layout.setSpacing(12)
-        layout.addWidget(TitleLabel("Pakete"))
+        layout.addWidget(TitleLabel(ui("Pakete", 'Packages')))
         row = QHBoxLayout()
         self.countLabel = CaptionLabel("")
         row.addWidget(self.countLabel)
         row.addStretch()
-        self.filter = CheckBox("Nur Fehler")
+        self.filter = CheckBox(ui("Nur Fehler", 'Errors only'))
         row.addWidget(self.filter)
         layout.addLayout(row)
         self.tree = TreeWidget()
         self.tree.setColumnCount(4)
-        self.tree.setHeaderLabels(["Container / Paket / Datei", "Dateien", "Status", "Datenmenge"])
+        self.tree.setHeaderLabels([ui("Container / Paket / Datei", 'Container / Package / File'), ui("Dateien", 'Files'), "Status", ui("Datenmenge", 'Size')])
         header = self.tree.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -102,9 +107,9 @@ class PackageView(QWidget):
         self.tree.setColumnWidth(3, 210)
         self.tree.setUniformRowHeights(True)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.tree.setAccessibleName("Container mit Paketen und Dateien")
+        self.tree.setAccessibleName(ui("Container mit Paketen und Dateien", 'Containers with packages and files'))
         layout.addWidget(self.tree, 1)
-        self.emptyLabel = CaptionLabel("Öffne eine DLC-Datei oder füge Hosterlinks im Link-Eingang ein.")
+        self.emptyLabel = CaptionLabel(ui("Öffne eine DLC-Datei oder füge Hosterlinks im Link-Eingang ein.", 'Open a DLC file or paste hoster links in the inbox.'))
         self.emptyLabel.setWordWrap(True)
         layout.addWidget(self.emptyLabel)
         self.details = BodyLabel()
@@ -113,7 +118,7 @@ class PackageView(QWidget):
         self.details.setWordWrap(True)
         self.details.hide()
         layout.addWidget(self.details)
-        self.prepare = PrimaryPushButton("Downloads vorbereiten")
+        self.prepare = PrimaryPushButton(ui("In Warteschlange …", "Add to queue …"))
         self.prepare.setEnabled(False)
         layout.addWidget(self.prepare, alignment=Qt.AlignmentFlag.AlignLeft)
         self.tree.itemExpanded.connect(self._opened)
@@ -152,11 +157,13 @@ class PackageView(QWidget):
                 item = root.child(index)
                 if item.isExpanded():
                     self._populate(item)
-            self.countLabel.setText(f"{len(summaries)} Container · {sum(s.count for s in summaries)} Dateien"
-                                    if not self.filter.isChecked() else
-                                    f"{len(summaries)} Container · {sum(s.failed for s in summaries)} fehlgeschlagen")
-            self.emptyLabel.setText("Keine fehlgeschlagenen Dateien." if self.filter.isChecked()
-                                    else "Öffne eine DLC-Datei oder füge Hosterlinks im Link-Eingang ein.")
+            pattern = (ui("{0} Container · {1} Dateien", "{0} containers · {1} files")
+                       if not self.filter.isChecked() else
+                       ui("{0} Container · {1} fehlgeschlagen", "{0} containers · {1} failed"))
+            count = sum(s.failed if self.filter.isChecked() else s.count for s in summaries)
+            self.countLabel.setText(pattern.format(len(summaries), count))
+            self.emptyLabel.setText(ui("Keine fehlgeschlagenen Dateien.", 'No failed files.') if self.filter.isChecked()
+                                    else ui("Öffne eine DLC-Datei oder füge Hosterlinks im Link-Eingang ein.", 'Open a DLC file or paste hoster links in the inbox.'))
             self.emptyLabel.setVisible(not summaries)
         finally:
             self._busy = False
@@ -198,7 +205,7 @@ class PackageView(QWidget):
             limit = self._limits.get(item.key, PAGE_SIZE)
             files = self.store.files(item.key, failed_only=failed, limit=limit + 1)
             self._fill(item, "file", (
-                (e.entry_id, (e.name, "", STATE_LABELS.get(e.status, e.status), _progress(e.received, e.size)),
+                (e.entry_id, (e.name, "", ui(*STATE_LABELS.get(e.status, (e.status, e.status))), _progress(e.received, e.size)),
                  e.error, e.status in RETRYABLE)
                 for e in files[:limit]
             ))
@@ -230,7 +237,7 @@ class PackageView(QWidget):
         if entries:
             self.prepareRequested.emit(list(entries.values()))
         else:
-            self.details.setText("Diese Auswahl enthält keine neuen oder wiederholbaren Downloads.")
+            self.details.setText(ui("Diese Auswahl enthält keine neuen oder wiederholbaren Downloads.", 'The selection has no new or retryable downloads.'))
             self.details.show()
 
     def focus_container(self, container_id):

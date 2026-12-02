@@ -6,7 +6,15 @@ AnchorLoad ist ein Fork von Ghost Downloader. Die Windows-App importiert DLC-Con
 
 Im **Eingang** öffnest du eine Datei über **DLC öffnen**. AnchorLoad führt den Container als einen Eintrag unter **Pakete** und übernimmt die Paketnamen aus der DLC-Datei. Einzelne HTTP- oder HTTPS-Dateilinks kannst du zeilenweise einfügen und über **Links gruppieren** einem eigenen Paketnamen zuordnen. Das eignet sich auch für mehrteilige Archive.
 
+Für den DLC-Import sendet AnchorLoad den Schlüsselblock per HTTPS an den JDownloader-Schlüsseldienst. Der Status steht während des Imports oben im Eingang. Jeder Container hat eine Wartezeitgrenze von 16 Sekunden. Beim Vorbereiten erkannter Hosterlinks schlägt AnchorLoad die Plug-ins oder ein passendes hinterlegtes DDownload-Konto vor. Liefert ein solcher Dateiauftrag eine Webseite, zeigt AnchorLoad die Ursache an.
+
 Die oberste Zeile zeigt die Zahl der fertigen Dateien und die bekannte Datenmenge. Mit den Pfeilen klappst du Pakete und Dateien einzeln auf. Wähle einen ganzen Container, ein Unterpaket oder einzelne Dateien und klicke **Downloads vorbereiten**. Danach wählst du den Downloadweg. Mit **Nur Fehler** und derselben Schaltfläche startest du gezielt fehlgeschlagene Dateien erneut. Pakete und der Stand nativer Downloads bleiben im lokalen Profil gespeichert. Bei Übergabe an die JDownloader-Komponente zeigt der Paketeintrag die Übergabe an. Plug-in-Aufträge erscheinen im Downloadbereich und im ursprünglichen Plug-in-Fenster.
+
+## Click’n’Load aus dem Browser
+
+Wähle im **Eingang** oben **Click’n’Load aktivieren**. Klicke dann im Browser auf den Click’n’Load-Button der Seite. Das übermittelte Paket öffnet sich in AnchorLoad zur Prüfung. Wähle dort den Downloadweg. Die Übergabe selbst startet keine Downloads.
+
+Der Empfang läuft lokal auf Port 9666, solange das Fenster geöffnet und der Empfang aktiviert ist. Wenn JDownloader oder ein anderer Downloadmanager diesen Port bereits belegt, beende dessen Click’n’Load-Empfang zuerst. AnchorLoad versteht Klartextformulare und verschlüsselte Click’n’Load-2-Formulare mit dem üblichen festen AES-Schlüssel. Übergebene Archivpasswörter werden beim Import nicht übernommen.
 
 ## Musik und Video
 

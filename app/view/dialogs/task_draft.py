@@ -83,6 +83,7 @@ class TaskDraftDialog(MessageBoxBase):
         self._standaloneWrapper = StandaloneWrapper(self)
         self.destroyed.connect(self._standaloneWrapper.deleteLater)
         self._isStandalone = False
+        self._queueOnly = False
         self._dragPos = QPoint()
         self.titleLabel = SubtitleLabel(self.tr("添加任务"), self)
         self.urlEdit = AutoSizingEdit(self)
@@ -151,7 +152,7 @@ class TaskDraftDialog(MessageBoxBase):
         self._draft.itemsChanged.connect(self._onItemsChanged, owner=self)
         self._draft.itemsCleared.connect(self._onCleared, owner=self)
 
-        self.downloadButton.clicked.connect(self._accept)
+        self.downloadButton.clicked.connect(lambda: self._accept(autoStart=not self._queueOnly))
         self.downloadButton.dropDownClicked.connect(lambda: self._accept(autoStart=False))
         self.batchButton.clicked.connect(self._onBatchClicked)
         self.importButton.clicked.connect(self._onImportClicked)
@@ -214,6 +215,13 @@ class TaskDraftDialog(MessageBoxBase):
         toAdd = [stripped for u in urls if (stripped := u.strip()) and stripped not in existing]
         if toAdd:
             self.urlEdit.appendPlainText("\n".join(toAdd))
+
+    def setQueueOnly(self, isQueueOnly=True) -> None:
+        from app.hafen.language import ui
+
+        self._queueOnly = isQueueOnly
+        self.downloadButton.button.setText(ui("In Warteschlange", "Add to queue") if isQueueOnly else self.tr("下载"))
+        self.downloadButton.dropButton.setVisible(not isQueueOnly)
         elif not self._parseTimer.isActive():
             return
         self._parseTimer.stop()
@@ -240,6 +248,7 @@ class TaskDraftDialog(MessageBoxBase):
             self._draft.clear()
 
         self.urlEdit.clear()
+        self.setQueueOnly(False)
         self._parseTimer.stop()
         self.draftGroup.clear()
         self.draftGroup.updateStats(0, 0, 0)

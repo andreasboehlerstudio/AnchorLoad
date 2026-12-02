@@ -5,14 +5,17 @@ from qfluentwidgets import BodyLabel, CaptionLabel, PushButton, TableView
 
 from app.format import toReadableSize
 from app.hafen.hoster_queue import HosterQueue
+from app.hafen.language import ui
 
 
 class HosterRows(QAbstractTableModel):
-    headers = ("Datei", "Hoster", "Status", "Fortschritt", "Tempo")
+    statusLabels = {"Linksammler": "Link grabber", "Deaktiviert": "Paused", "Fertig": "Complete",
+                    "Lädt": "Downloading", "Wartet": "Waiting", "Offline": "Offline"}
 
     def __init__(self, parent):
         super().__init__(parent)
         self.rows = []
+        self.headers = (ui("Datei", "File"), ui("Hoster", "Host"), "Status", ui("Fortschritt", "Progress"), ui("Tempo", "Speed"))
 
     def rowCount(self, parent=QModelIndex()):
         return 0 if parent.isValid() else len(self.rows)
@@ -29,8 +32,11 @@ class HosterRows(QAbstractTableModel):
             return None
         row = self.rows[index.row()]
         column = index.column()
-        if column < 3:
-            return str(row.get(("name", "host", "status")[column]) or "–")
+        if column == 2:
+            status = str(row.get("status") or "–")
+            return ui(status, self.statusLabels.get(status, status))
+        if column < 2:
+            return str(row.get(("name", "host")[column]) or "–")
         if column == 4:
             return f"{toReadableSize(row['speed'])}/s" if row.get("speed", 0) > 0 else "–"
         total, received = row.get("total", 0), row.get("received", 0)
@@ -62,10 +68,11 @@ class HosterQueueView(QWidget):
         self._query = ""
         self._mode = "ALL"
         self._hasRows = False
-        self.heading = BodyLabel("Hoster-Aufträge", self)
+        self.heading = BodyLabel(ui("Hoster-Aufträge", 'Hoster jobs'), self)
         self.notice = CaptionLabel("", self)
-        self.start = PushButton("Starten", self)
-        self.pause = PushButton("Deaktivieren", self)
+        self.start = PushButton(ui("Starten", 'Start'), self)
+        self.pause = PushButton(ui("Deaktivieren", 'Disable'), self)
+        self.enqueue = PushButton(ui("Einreihen", "Add to queue"), self)
         self.table = TableView(self)
         self.model = HosterRows(self)
         self.table.setModel(self.model)
@@ -79,6 +86,7 @@ class HosterQueueView(QWidget):
         actions.addWidget(self.heading)
         actions.addWidget(self.notice)
         actions.addStretch()
+        actions.addWidget(self.enqueue)
         actions.addWidget(self.start)
         actions.addWidget(self.pause)
         layout = QVBoxLayout(self)
@@ -87,6 +95,7 @@ class HosterQueueView(QWidget):
         layout.addWidget(self.table)
         self.start.clicked.connect(lambda: self._command("start", self._selected()))
         self.pause.clicked.connect(lambda: self._command("pause", self._selected()))
+        self.enqueue.clicked.connect(lambda: self._command("queue", [r for r in self._selected() if r["list"] == "collector"]))
         self.table.selectionModel().selectionChanged.connect(self._buttons)
         self._buttons()
         self.hide()
@@ -119,7 +128,7 @@ class HosterQueueView(QWidget):
             for index, row in enumerate(visible):
                 if (row["list"], row["id"]) in selected:
                     self.table.selectionModel().select(self.model.index(index, 0), select_row)
-        self.notice.setText(self.queue.command_error() or ("" if self.live else "Letzter Stand · Hoster-Manager geschlossen"))
+        self.notice.setText(self.queue.command_error() or ("" if self.live else ui("Letzter Stand · Hoster-Manager geschlossen", 'Last known status · hoster manager closed')))
         self.setVisible(bool(visible))
         if self._hasRows != bool(visible):
             self._hasRows = bool(visible)
@@ -130,12 +139,17 @@ class HosterQueueView(QWidget):
         return [self.model.rows[index.row()] for index in self.table.selectionModel().selectedRows()]
 
     def _buttons(self, *_):
-        active = self.live and any(row.get("status") != "Fertig" for row in self._selected())
-        self.start.setEnabled(active)
+        rows = self._selected()
+        downloads = [row for row in rows if row["list"] == "downloads"]
+        active = self.live and any(row.get("status") != "Fertig" for row in rows)
+        self.enqueue.setEnabled(self.live and any(row["list"] == "collector" for row in rows))
+        self.start.setEnabled(self.live and any(row.get("status") != "Fertig" for row in downloads))
         self.pause.setEnabled(active)
 
     def _command(self, action, rows):
         try:
+            if action == "start":
+                rows = [row for row in rows if row["list"] == "downloads"]
             self.queue.commandMany(action, [(row["list"], row["id"]) for row in rows if row.get("status") != "Fertig"])
         except (ValueError, OSError) as exc:
             self.notice.setText(str(exc))

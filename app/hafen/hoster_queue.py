@@ -36,7 +36,7 @@ class HosterQueue:
         self.commandMany(action, [(list_name, str(identity))])
 
     def commandMany(self, action, keys):
-        if action not in ("start", "pause"):
+        if action not in ("start", "pause", "queue") or action == "queue" and any(kind != "collector" for kind, _ in keys):
             raise ValueError("Unbekannte Aktion für die Hosterliste.")
         live, rows = self.read()
         if not live:

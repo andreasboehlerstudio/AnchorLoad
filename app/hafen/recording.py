@@ -1,6 +1,8 @@
 """Windows application-audio capture using the bundled Spytify command-line backend."""
 from __future__ import annotations
 
+from app.hafen.language import ui
+
 import json
 import re
 import tempfile
@@ -73,46 +75,46 @@ class RecordingPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(30, 26, 30, 24)
         layout.setSpacing(12)
-        layout.addWidget(TitleLabel("Musikaufnahme"))
-        hint = BodyLabel("Spotify auf diesem Gerät abspielen und die Wiedergabe als Audiodateien speichern.")
+        layout.addWidget(TitleLabel(ui("Musikaufnahme", 'Audio recording')))
+        hint = BodyLabel(ui("Spotify auf diesem Gerät abspielen und die Wiedergabe als Audiodateien speichern.", 'Play Spotify on this PC and save its playback as audio files.'))
         hint.setWordWrap(True)
         layout.addWidget(hint)
         layout.addSpacing(8)
-        layout.addWidget(SubtitleLabel("Wiedergabe"))
+        layout.addWidget(SubtitleLabel(ui("Wiedergabe", 'Playback')))
         row = QHBoxLayout()
         self.link = QLineEdit()
-        self.link.setPlaceholderText("Spotify-Teillink für Titel, Album oder Playlist (optional)")
+        self.link.setPlaceholderText(ui("Spotify-Teillink für Titel, Album oder Playlist (optional)", 'Spotify share link for a track, album or playlist (optional)'))
         row.addWidget(self.link, 1)
-        self.open = PushButton("In Spotify öffnen")
+        self.open = PushButton(ui("In Spotify öffnen", 'Open in Spotify'))
         self.open.clicked.connect(self.openSpotify)
         row.addWidget(self.open)
         layout.addLayout(row)
-        layout.addWidget(SubtitleLabel("Aufnahme"))
+        layout.addWidget(SubtitleLabel(ui("Aufnahme", 'Recording')))
         row = QHBoxLayout()
         self.format = QComboBox()
         self.format.addItems(["MP3", "FLAC", "AAC", "WAV"])
         row.addWidget(QLabel("Format"))
         row.addWidget(self.format)
         row.addSpacing(10)
-        row.addWidget(QLabel("Speicherort"))
+        row.addWidget(QLabel(ui("Speicherort", 'Save to')))
         self.folder = QLineEdit(str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation)) / "AnchorLoad"))
         row.addWidget(self.folder, 1)
-        self.choose = PushButton("Wählen …")
+        self.choose = PushButton(ui("Wählen …", 'Browse …'))
         self.choose.clicked.connect(self.chooseFolder)
         row.addWidget(self.choose)
         layout.addLayout(row)
         row = QHBoxLayout()
-        self.start = PrimaryPushButton("Aufnahme starten")
+        self.start = PrimaryPushButton(ui("Aufnahme starten", 'Start recording'))
         self.start.clicked.connect(self.startRecording)
-        self.stop = PushButton("Nach diesem Titel stoppen")
+        self.stop = PushButton(ui("Nach Titel stoppen", 'Stop after track'))
         self.stop.clicked.connect(self.stopRecording)
-        self.abort = PushButton("Sofort stoppen")
+        self.abort = PushButton(ui("Sofort stoppen", 'Stop now'))
         self.abort.clicked.connect(self.abortRecording)
         for button in (self.start, self.stop, self.abort):
             row.addWidget(button)
         row.addStretch()
         layout.addLayout(row)
-        self.status = BodyLabel("Bereit. Öffne den Titel, starte die Aufnahme und drücke in Spotify auf Wiedergabe.")
+        self.status = BodyLabel(ui("Bereit. Öffne den Titel, starte die Aufnahme und drücke in Spotify auf Wiedergabe.", 'Open a track, start recording, then press play in Spotify.'))
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -128,19 +130,19 @@ class RecordingPage(QWidget):
         self.abort.setEnabled(active)
 
     def chooseFolder(self):
-        folder = QFileDialog.getExistingDirectory(self, "Aufnahmen speichern", self.folder.text())
+        folder = QFileDialog.getExistingDirectory(self, ui("Aufnahmen speichern", 'Save recordings'), self.folder.text())
         if folder:
             self.folder.setText(folder)
 
     def openSpotify(self):
         route = spotify_target(self.link.text()) if self.link.text().strip() else "spotify:"
         if not route:
-            self.status.setText("Bitte einen Spotify-Teillink oder eine Spotify-URI eingeben.")
+            self.status.setText(ui("Bitte einen Spotify-Teillink oder eine Spotify-URI eingeben.", 'Enter a Spotify share link or URI.'))
             return False
         if not QDesktopServices.openUrl(QUrl(route)):
-            self.status.setText("Die Spotify-Desktop-App konnte nicht geöffnet werden. Prüfe die Installation.")
+            self.status.setText(ui("Die Spotify-Desktop-App konnte nicht geöffnet werden. Prüfe die Installation.", 'Could not open Spotify. Check the desktop app installation.'))
             return False
-        self.status.setText("Spotify wurde angefordert. Für die Aufnahme den Titel in der Desktop-App abspielen.")
+        self.status.setText(ui("Spotify wurde angefordert. Für die Aufnahme den Titel in der Desktop-App abspielen.", 'Spotify was opened. Play the track in the desktop app to record it.'))
         return True
 
     def startRecording(self):
@@ -148,20 +150,20 @@ class RecordingPage(QWidget):
             return
         target = spotify_target(self.link.text()) if self.link.text().strip() else ""
         if target is None:
-            self.status.setText("Der Link gehört zu keinem unterstützten Spotify-Inhalt.")
+            self.status.setText(ui("Der Link gehört zu keinem unterstützten Spotify-Inhalt.", 'This link is not supported.'))
             return
         if not (self.binaries / "spytifyd.exe").is_file():
-            self.status.setText("Die Aufnahme-Komponente ist in der vollständigen Windows-Ausgabe enthalten.")
+            self.status.setText(ui("Die Aufnahme-Komponente ist in der vollständigen Windows-Ausgabe enthalten.", 'The Windows full edition includes the recorder.'))
             return
         if not self.folder.text().strip():
-            self.status.setText("Bitte einen Speicherort auswählen.")
+            self.status.setText(ui("Bitte einen Speicherort auswählen.", 'Choose a save folder.'))
             return
         folder = Path(self.folder.text()).expanduser().resolve()
         try:
             folder.mkdir(parents=True, exist_ok=True)
             self.session = tempfile.TemporaryDirectory(prefix="al-rec-")
         except OSError:
-            self.status.setText("Aufnahmeordner konnte nicht angelegt werden.")
+            self.status.setText(ui("Aufnahmeordner konnte nicht angelegt werden.", 'Could not create the recording folder.'))
             return
         work = Path(self.session.name)
         env = QProcessEnvironment.systemEnvironment()
@@ -178,7 +180,7 @@ class RecordingPage(QWidget):
         self.last_error = self.current_title = ""
         self.counter.clear()
         self.setControls(True)
-        self.status.setText("Warte auf die Spotify-Desktop-App. Starte die Wiedergabe auf diesem Gerät.")
+        self.status.setText(ui("Warte auf die Spotify-Desktop-App. Starte die Wiedergabe auf diesem Gerät.", 'Waiting for Spotify. Start playback in the desktop app on this PC.'))
         args = recorder_options(folder, self.format.currentText().lower(), target.startswith(("spotify:track:", "spotify:episode:")))
         args += ["--events", str(work / "events.jsonl")]
         self.process.start(str(self.binaries / "spytifyd.exe"), args)
@@ -207,13 +209,15 @@ class RecordingPage(QWidget):
         except (OSError, ValueError):
             return
         if self.recording and not self.stopping:
-            self.status.setText(f"Aufnahme läuft · {self.current_title}" if self.current_title else "Aufnahme bereit. Warte auf die Wiedergabe.")
-        self.counter.setText(f"Gespeicherte Titel: {self.saved}")
+            self.status.setText(ui("Aufnahme läuft · {0}", "Recording · {0}").format(self.current_title)
+                                if self.current_title else ui("Aufnahme bereit. Warte auf die Wiedergabe.",
+                                                              'Recording is ready. Waiting for playback.'))
+        self.counter.setText(ui("Gespeicherte Titel: {0}", "Tracks saved: {0}").format(self.saved))
 
     def stopRecording(self):
         self.stopping = True
         self.stop.setEnabled(False)
-        self.status.setText("Aufnahme endet nach diesem Titel.")
+        self.status.setText(ui("Aufnahme endet nach diesem Titel.", 'Recording will stop after this track.'))
         if self.recording:
             self.command.start(str(self.binaries / "spytify-cli.exe"), ["stop"])
         else:
@@ -221,7 +225,7 @@ class RecordingPage(QWidget):
 
     def abortRecording(self):
         self.stopping = True
-        self.status.setText("Aufnahme wird beendet.")
+        self.status.setText(ui("Aufnahme wird beendet.", 'Stopping recording.'))
         if self.command.state() == QProcess.ProcessState.NotRunning and self.recording:
             self.command.start(str(self.binaries / "spytify-cli.exe"), ["stop", "--now"])
         else:
@@ -229,7 +233,7 @@ class RecordingPage(QWidget):
 
     def commandResult(self, code, _kind):
         if code and self.process.state() != QProcess.ProcessState.NotRunning:
-            self.status.setText("Der Rekorder konnte den Stopp noch nicht bestätigen. Du kannst sofort stoppen.")
+            self.status.setText(ui("Der Rekorder konnte den Stopp noch nicht bestätigen. Du kannst sofort stoppen.", 'The recorder has not acknowledged the stop. You can stop it now.'))
 
     def readError(self):
         lines = bytes(self.process.readAllStandardError()).decode("utf-8", "replace").splitlines()
@@ -244,8 +248,11 @@ class RecordingPage(QWidget):
         self.timer.stop()
         self.updateEvents()
         self.setControls(False)
-        self.status.setText("Aufnahme beendet." if not code or self.stopping else
-                            "Aufnahme konnte nicht abgeschlossen werden. " + (self.last_error or "Prüfe, ob Spotify auf diesem PC läuft."))
+        if not code or self.stopping:
+            self.status.setText(ui("Aufnahme beendet.", 'Recording stopped.'))
+        else:
+            detail = self.last_error or ui("Prüfe, ob Spotify auf diesem PC läuft.", 'Check whether Spotify is running on this PC.')
+            self.status.setText(ui("Aufnahme konnte nicht abgeschlossen werden. {0}", "Recording failed. {0}").format(detail))
         if self.session and self.command.state() == QProcess.ProcessState.NotRunning:
             self.session.cleanup()
             self.session = None

@@ -14,12 +14,13 @@ from loguru import logger
 from app.client import buildClient, toEmulation
 from app.config.cfg import cfg
 from app.i18n import N
+from app.hafen.providers import HOSTER_PAGES, hostOf
 from app.models.pack import FeaturePack, TaskParser
 from app.models.task import (
     RemoteFile, Task, TaskError, TaskOptions, ResourceTaskOptions, SpecialFileSize,
 )
 from app.platform.filesystem import toSafeFilename
-from .task import HttpTask, HttpTaskStep
+from .task import HttpTask, HttpTaskStep, requireFileResponse
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget
@@ -85,6 +86,8 @@ async def probe(options: TaskOptions) -> RemoteFile:
                 if options.providerName:
                     raise TaskError("Der Downloadserver meldet HTTP {status}.", status=status)
                 response.raise_for_status()
+            if status in {200, 206} and (options.shouldRequireFile or options.providerName or hostOf(url) in HOSTER_PAGES):
+                requireFileResponse(response.headers)
             return (
                 status,
                 {bytes(k).decode().lower(): bytes(v).decode() for k, v in response.headers},
@@ -191,6 +194,7 @@ def buildStep(stepType: type[HttpTaskStep], stepIndex: int, url: str, options: T
         "headers": dict(options.headers),
         "clientProfile": options.clientProfile,
         "userAgent": options.userAgent,
+        "shouldRequireFile": options.shouldRequireFile or bool(options.providerName) or hostOf(url) in HOSTER_PAGES,
         "subworkerCount": options.subworkerCount,
         "canUseRangeRequests": file.canUseRangeRequests if file else False,
         "lastModified": file.lastModified if file else "",

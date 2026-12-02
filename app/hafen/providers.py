@@ -18,6 +18,18 @@ class ProviderError(RuntimeError):
     """A message safe to display without disclosing credentials or source URLs."""
 
 
+DDOWNLOAD_HOSTS = frozenset({"ddownload.com", "ddl.to", "ddl.ch"})
+HOSTER_PAGES = DDOWNLOAD_HOSTS | {"rapidgator.net", "rg.to", "gofile.io", "1fichier.com",
+                               "nitroflare.com", "turbobit.net", "katfile.com", "filefactory.com"}
+
+
+def hostOf(url):
+    try:
+        return (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
+    except ValueError:
+        return ""
+
+
 class _BlockRedirect(urllib.request.HTTPRedirectHandler):
     # API calls carry credentials and the original file URLs.
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -65,7 +77,7 @@ class DDownload:
         if not _web_url(url):
             raise ProviderError("DDownload benötigt einen gültigen Dateilink.")
         parts = urllib.parse.urlsplit(url)
-        if parts.hostname.removeprefix("www.") not in {"ddownload.com", "ddl.to", "ddl.ch"}:
+        if hostOf(url) not in DDOWNLOAD_HOSTS:
             raise ProviderError("Dieses Konto lädt nur Links von DDownload.")
         code = re.match(r"^/(?:(?:vid)?embed(?:mp3)?-|mp3embed-)?([A-Za-z0-9]{12})(?=[/.-]|$)", parts.path)
         if not code:
@@ -158,7 +170,7 @@ class PyLoadImporter:
                 proc = subprocess.run(
                     [str(self.python), "-I", "-B", str(worker), str(copied), str(root), str(result)],
                     cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    timeout=240, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False,
+                    timeout=16, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False,
                 )
                 if proc.returncode or not result.is_file():
                     raise ProviderError("Der lokale pyLoad-Importer konnte nicht gestartet werden.")
@@ -167,8 +179,12 @@ class PyLoadImporter:
                 raise ProviderError("Zeitüberschreitung beim DLC-Import. Bitte den Schlüsseldienst später erneut versuchen.") from None
             except (OSError, ValueError):
                 raise ProviderError("Der lokale DLC-Import ist fehlgeschlagen.") from None
-        if payload.get("error"):
-            raise ProviderError("pyLoad konnte diesen Container nicht lesen. Datei und Erreichbarkeit des DLC-Schlüsseldienstes prüfen.")
+        if error := payload.get("error"):
+            message = {
+                "KeyServiceUnavailable": "Der DLC-Schlüsseldienst ist gerade nicht erreichbar. Bitte später erneut versuchen.",
+                "KeyRejected": "Der Schlüsseldienst hat keinen gültigen Schlüssel für diese DLC geliefert.",
+            }.get(error, "Die DLC-Datei ist beschädigt oder nutzt ein unbekanntes Format.")
+            raise ProviderError(message)
         groups = read_package_records(payload, path.stem)
         if not groups:
             raise ProviderError("Der Container enthält keine unterstützten HTTP- oder HTTPS-Links.")

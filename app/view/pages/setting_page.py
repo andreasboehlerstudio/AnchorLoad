@@ -1,4 +1,6 @@
 from __future__ import annotations
+
+from app.hafen.language import ui
 from pathlib import Path
 
 from collections.abc import Callable, Sequence
@@ -179,7 +181,7 @@ class SettingPage(QWidget):
         self.categoryRulesCard = CategoryRulesCard(self._categoryService)
         from app.hafen.host_settings import HostSettings
         hostRulesCard = PushSettingCard("Bearbeiten", FluentIcon.HISTORY, "Hosterlimits und Zeitfenster",
-                                        "Parallele Downloads je Hoster und Zeiten für die native Warteschlange.")
+                                        ui("Parallele Downloads je Hoster und Zeiten für die native Warteschlange.", 'Set parallel downloads per host and schedule the native download queue.'))
         hostRulesCard.clicked.connect(lambda: HostSettings(self.window()).exec())
 
         self.speedLimitationCard = SpinBoxSettingCard(
@@ -483,11 +485,12 @@ class SettingPage(QWidget):
             self.tr("管理已安装的功能包"),
         )
         self.aboutCard = PrimaryPushSettingCard(
-            "Lizenz", FluentIcon.INFO, f"AnchorLoad {APP_VERSION}",
-            f"Basierend auf Ghost Downloader {VERSION} · © {YEAR} {AUTHOR} · GPLv3",
+            ui("Lizenz", 'License'), FluentIcon.INFO, f"AnchorLoad {APP_VERSION}",
+            ui("Fork von Ghost Downloader {0} · © {1} {2} · GPLv3",
+               "Fork of Ghost Downloader {0} · © {1} {2} · GPLv3").format(VERSION, YEAR, AUTHOR),
         )
-        self.releaseCard = PrimaryPushSettingCard("Jetzt prüfen", FluentIcon.UPDATE, "AnchorLoad-Updates",
-                                                 "Die neueste Veröffentlichung auf GitHub prüfen.")
+        self.releaseCard = PrimaryPushSettingCard(ui("Jetzt prüfen", 'Check now'), FluentIcon.UPDATE, ui("AnchorLoad-Updates", 'AnchorLoad updates'),
+                                                 ui("Die neueste Veröffentlichung auf GitHub prüfen.", 'Check for the latest GitHub release.'))
         self.releaseCard.clicked.connect(self._onAboutCardClicked)
 
         self.aboutGroup.addSettingCards([
@@ -496,11 +499,11 @@ class SettingPage(QWidget):
                               cfg.shouldCheckUpdateAtStartup),
             self.aboutCard,
             self.releaseCard,
-            HyperlinkCard(RELEASES_URL, "Releases öffnen", FluentIcon.DOWNLOAD,
-                          "Veröffentlichungen", "Windows-Pakete und Versionshinweise auf GitHub."),
+            HyperlinkCard(RELEASES_URL, ui("Releases öffnen", 'Open releases'), FluentIcon.DOWNLOAD,
+                          ui("Veröffentlichungen", 'Releases'), ui("Windows-Pakete und Versionshinweise auf GitHub.", 'Windows builds and release notes on GitHub.')),
             self.packInfoCard,
             self.feedbackCard,
-            HyperlinkCard(PROJECT_URL, "GitHub öffnen", FluentIcon.PROJECTOR,
+            HyperlinkCard(PROJECT_URL, ui("GitHub öffnen", 'Open GitHub'), FluentIcon.PROJECTOR,
                           "AnchorLoad-Projekt", "Quellcode und Dokumentation."),
         ])
         self.addSettingGroup(self.aboutGroup)

@@ -20,7 +20,8 @@ import org.jdownloader.gui.IconKey;
 /** Exposes local display data and two queue actions in the private JDownloader profile. */
 public class AnchorLoadQueueExtension extends AbstractExtension<AnchorLoadQueueExtension.Settings, TranslateInterface> {
     public interface Settings extends ExtensionConfigInterface {}
-    private static final Pattern COMMAND = Pattern.compile("[a-f0-9]{32}\\.(start|pause)\\.(collector|downloads)\\.([1-9][0-9]{0,18})\\.cmd");
+    private static final Pattern COMMAND = Pattern.compile("[a-f0-9]{32}\\.(start|pause|queue)\\.(collector|downloads)\\.([1-9][0-9]{0,18})\\.cmd");
+    private static final Pattern LINK_LIST = Pattern.compile("([a-f0-9]{32})\\.links");
     private ScheduledExecutorService executor;
     private Path bridge;
     private String previous = "";
@@ -56,6 +57,7 @@ public class AnchorLoadQueueExtension extends AbstractExtension<AnchorLoadQueueE
         LinkCollectorAPIImplV2 collector = api.getLinkcollector();
         if (downloads == null || collector == null) return;
         Files.createDirectories(bridge);
+        collectLinks(collector);
         try (DirectoryStream<Path> files = Files.newDirectoryStream(bridge, "*.cmd")) {
             for (Path command : files) {
                 Matcher fields = COMMAND.matcher(command.getFileName().toString());
@@ -63,11 +65,12 @@ public class AnchorLoadQueueExtension extends AbstractExtension<AnchorLoadQueueE
                 try {
                     if (Math.abs(System.currentTimeMillis() - Files.getLastModifiedTime(command).toMillis()) < 30000) {
                         boolean start = "start".equals(fields.group(1));
+                        boolean queue = "queue".equals(fields.group(1));
                         long[] ids = {Long.parseLong(fields.group(3))};
                         if ("collector".equals(fields.group(2))) {
                             collector.setEnabled(start, ids, null);
-                            if (start) collector.moveToDownloadlist(ids, null);
-                        } else {
+                            if (start || queue) collector.moveToDownloadlist(ids, null);
+                        } else if (!queue) {
                             downloads.setEnabled(start, ids, null);
                             if (start) {
                                 downloads.resumeLinks(ids, null);
@@ -112,6 +115,34 @@ public class AnchorLoadQueueExtension extends AbstractExtension<AnchorLoadQueueE
             previous = json;
         }
         Files.writeString(bridge.resolve("heartbeat"), "", StandardCharsets.UTF_8);
+    }
+
+    private void collectLinks(LinkCollectorAPIImplV2 collector) throws Exception {
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(bridge, "*.links")) {
+            for (Path message : files) {
+                Matcher fields = LINK_LIST.matcher(message.getFileName().toString());
+                if (!fields.matches()) continue;
+                Path receipt = bridge.resolve(fields.group(1) + ".reply");
+                boolean accepted = false;
+                try {
+                    if (Math.abs(System.currentTimeMillis() - Files.getLastModifiedTime(message).toMillis()) < 30000
+                        && Files.size(message) <= 1024 * 1024) {
+                        AddLinksQueryStorable query = new AddLinksQueryStorable();
+                        query.setLinks(Files.readString(message, StandardCharsets.UTF_8));
+                        query.setAutostart(false);
+                        query.setOverwritePackagizerRules(true);
+                        accepted = collector.addLinks(query) != null;
+                    }
+                } catch (Exception problem) {
+                    logger.log(problem);
+                } finally {
+                    Path staging = bridge.resolve(fields.group(1) + ".result");
+                    Files.writeString(staging, accepted ? "accepted" : "rejected", StandardCharsets.US_ASCII);
+                    Files.move(staging, receipt, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    Files.deleteIfExists(message);
+                }
+            }
+        }
     }
 
     private static Map<String,Object> row(String list, long id, String name, String host, String status,

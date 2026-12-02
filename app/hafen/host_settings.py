@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.hafen.language import ui
+
 import re
 from PySide6.QtCore import QTime
 from PySide6.QtWidgets import (
@@ -21,13 +23,13 @@ class HostSettings(QDialog):
         self.limit.setRange(0, 10)
         self.limit.setSpecialValueText("Kein Zusatzlimit")
         self.limit.setValue(rules.limit)
-        form.addRow("Downloads je Hoster", self.limit)
+        form.addRow(ui("Downloads je Hoster", 'Downloads per host'), self.limit)
         self.hosts = QPlainTextEdit()
         self.hosts.setPlaceholderText("ddownload.com = 2")
         self.hosts.setMaximumHeight(110)
         self.hosts.setPlainText("\n".join(f"{host} = {limit}" for host, limit in rules.overrides.items()))
         form.addRow("Ausnahmen (Host = Limit)", self.hosts)
-        self.window = QCheckBox("Tägliches Zeitfenster verwenden")
+        self.window = QCheckBox(ui("Tägliches Zeitfenster verwenden", 'Use a daily download window'))
         self.window.setChecked(rules.window)
         form.addRow(self.window)
         self.start = QTimeEdit(QTime(rules.start // 60, rules.start % 60))
@@ -38,15 +40,15 @@ class HostSettings(QDialog):
             self.window.toggled.connect(field.setEnabled)
         form.addRow("Beginn (Ortszeit)", self.start)
         form.addRow("Ende (Ortszeit)", self.end)
-        hint = QLabel("Gleiche Zeiten erlauben Downloads rund um die Uhr. Fortsetzbare native Downloads "
-                      "pausieren am Ende des Zeitfensters automatisch. Laufende Einzelstreams dürfen abschließen.")
+        hint = QLabel(ui("Gleiche Zeiten erlauben Downloads rund um die Uhr. Fortsetzbare native Downloads "
+                      "pausieren am Ende des Zeitfensters automatisch. Laufende Einzelstreams dürfen abschließen.", 'Matching times allow downloads all day. Resumable tasks pause at the end of the window. Active single streams may finish.'))
         hint.setWordWrap(True)
         form.addRow(hint)
         self.error = QLabel()
         self.error.setWordWrap(True)
         form.addRow(self.error)
         buttons = QDialogButtonBox()
-        buttons.addButton("Speichern", QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.addButton(ui("Speichern", 'Save'), QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.addButton("Abbrechen", QDialogButtonBox.ButtonRole.RejectRole)
         buttons.accepted.connect(self.save)
         buttons.rejected.connect(self.reject)
@@ -59,11 +61,11 @@ class HostSettings(QDialog):
                 continue
             match = re.fullmatch(r"\s*([a-z0-9][a-z0-9.\-]*)\s*=\s*(10|[1-9])\s*", line, re.I)
             if not match:
-                self.error.setText("Jede Zeile benötigt einen Hostnamen und ein Limit zwischen 1 und 10.")
+                self.error.setText(ui("Jede Zeile benötigt einen Hostnamen und ein Limit zwischen 1 und 10.", 'Each line needs a host name and a limit from 1 to 10.'))
                 return
             host = match[1].casefold().rstrip(".").removeprefix("www.")
             if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label) for label in host.split(".")):
-                self.error.setText("Bitte einen gültigen Hostnamen eingeben.")
+                self.error.setText(ui("Bitte einen gültigen Hostnamen eingeben.", 'Enter a valid host name.'))
                 return
             overrides[host] = int(match[2])
         def minute(field):
