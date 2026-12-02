@@ -16,6 +16,12 @@ Wähle im **Eingang** oben **Click’n’Load aktivieren**. Klicke dann im Brows
 
 Der Empfang läuft lokal auf Port 9666, solange das Fenster geöffnet und der Empfang aktiviert ist. Wenn JDownloader oder ein anderer Downloadmanager diesen Port bereits belegt, beende dessen Click’n’Load-Empfang zuerst. AnchorLoad versteht Klartextformulare und verschlüsselte Click’n’Load-2-Formulare mit dem üblichen festen AES-Schlüssel. Übergebene Archivpasswörter werden beim Import nicht übernommen.
 
+## Archive nach dem Download entpacken
+
+Klappe unter **Pakete** einen Container auf, wähle das gewünschte Unterpaket und öffne **Entpacken …**. AnchorLoad wartet, bis alle Dateien dieses Pakets lokal über die eigene Warteschlange abgeschlossen sind. ZIP-, RAR- und 7z-Archive werden in einen neuen Ordner entpackt. Fehlende Teile oder falsche Passwörter erscheinen im Paketstatus. Die Originalarchive bleiben erhalten.
+
+Ein optionales Archivpasswort speichert AnchorLoad in der Windows-Anmeldeinformationsverwaltung. Korrigiere es über **Entpacken …**, um einen fehlgeschlagenen Vorgang erneut auszuführen. Bei an den JDownloader-Hoster-Manager übergebenen Paketen gelten dessen eigene Entpackoptionen.
+
 ## Musik und Video
 
 Unter **Musikaufnahme** kannst du einen Spotify-Teillink öffnen, einen Aufnahmeordner wählen und den Ton der Spotify-Desktop-App in Echtzeit aufnehmen. Der Link wählt einen Titel, ein Album oder eine Playlist aus. Die Wiedergabe startest du in Spotify auf diesem PC. Die Aufnahmefunktion nutzt die mitgelieferten Spytify-Kommandozeilenprogramme und einen lokalen Steuersocket. Der Fehlerberichtsdienst des Rekorders ist für diese Integration ausgeschaltet. Die Aufnahme mit einem persönlichen Spotify-Konto gehört nicht zu den automatisierten Tests.

@@ -64,6 +64,13 @@ CREATE TABLE IF NOT EXISTS entries (
 );
 CREATE INDEX IF NOT EXISTS entry_parent ON entries(package_id);
 CREATE INDEX IF NOT EXISTS entry_task ON entries(task_id) WHERE task_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS completed_files (
+ entry_id TEXT PRIMARY KEY REFERENCES entries(id), path TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS package_extraction (
+ package_id TEXT PRIMARY KEY REFERENCES packages(id),
+ state TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', has_password INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS changes (rev INTEGER NOT NULL);
 INSERT INTO changes SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM changes);
 """
@@ -210,7 +217,8 @@ class PackageStore:
             received = _size(_value(snap, "received")) or 0
             total = total if total else received if status == "completed" and received else None
             records.append({"task": task_id, "status": status, "total": total, "received": received,
-                            "name": _value(snap, "name") or None, "error": str(_value(snap, "error") or "")[:2048]})
+                            "name": _value(snap, "name") or None, "error": str(_value(snap, "error") or "")[:2048],
+                            "path": (_value(snap, "path") or "") if status == "completed" else ""})
         if not records and not removed_ids:
             return
         with self._write() as db:
@@ -222,7 +230,54 @@ class PackageStore:
                     OR name IS NOT COALESCE(:name,name) OR size IS NOT COALESCE(:total,size)
                     OR received IS NOT CASE WHEN :status='completed' THEN COALESCE(:total,size,:received) ELSE :received END)
             """, records)
+            db.executemany("""INSERT INTO completed_files(entry_id,path)
+                SELECT id,:path FROM entries WHERE task_id=:task AND :path <> ''
+                ON CONFLICT(entry_id) DO UPDATE SET path=excluded.path WHERE path<>excluded.path
+            """, (record for record in records if record["path"]))
             self._removed(db, removed_ids)
+
+    def extraction_statuses(self, container_id):
+        with closing(self._connect()) as db:
+            return {row["package_id"]: (row["state"], row["detail"]) for row in db.execute(
+                "SELECT a.* FROM package_extraction a JOIN packages p ON p.id=a.package_id WHERE p.container_id=?",
+                (container_id,),
+            )}
+
+    def extraction_state(self, package_id):
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT state FROM package_extraction WHERE package_id=?", (package_id,)).fetchone()
+            return row[0] if row else ""
+
+    def configure_extraction(self, package_id, enabled, has_password=False):
+        with self._write() as db:
+            if enabled:
+                db.execute("""INSERT INTO package_extraction(package_id,state,has_password) VALUES (?, 'waiting', ?)
+                    ON CONFLICT(package_id) DO UPDATE SET state='waiting',detail='',has_password=excluded.has_password
+                    WHERE state NOT IN ('running','completed')""", (package_id, has_password))
+            else:
+                db.execute("DELETE FROM package_extraction WHERE package_id=? AND state <> 'running'", (package_id,))
+
+    def claim_extraction(self):
+        with self._write() as db:
+            row = db.execute("""SELECT a.package_id, a.has_password FROM package_extraction a WHERE a.state='waiting'
+                AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.package_id=a.package_id AND e.status<>'completed')
+                ORDER BY a.rowid LIMIT 1""").fetchone()
+            if row is None:
+                return None
+            package_id = row[0]
+            paths = [r[0] for r in db.execute("""SELECT f.path FROM entries e
+                LEFT JOIN completed_files f ON f.entry_id=e.id WHERE e.package_id=? ORDER BY e.rowid""", (package_id,))]
+            db.execute("UPDATE package_extraction SET state='running', detail='' WHERE package_id=?", (package_id,))
+            return package_id, paths, bool(row[1])
+
+    def finish_extraction(self, package_id, state, detail=""):
+        with self._write() as db:
+            db.execute("UPDATE package_extraction SET state=?,detail=? WHERE package_id=? AND state='running'",
+                       (state, detail[:2048], package_id))
+
+    def recover_extractions(self):
+        with self._write() as db:
+            db.execute("UPDATE package_extraction SET state='interrupted' WHERE state='running'")
 
     def summaries(self, container_id=None, failed_only=False):
         top = container_id is None

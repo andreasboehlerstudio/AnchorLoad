@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import sys
 from typing import TYPE_CHECKING
 
 from app.config.cfg import cfg
+from app.hafen.archive_extraction import PackageExtractor
+from app.hafen.package_store import PackageStore
 from app.hafen.task_tracking import NativePackageTracker
 from app.services.aria2_rpc import Aria2RpcService
 from app.services.browser_service import BrowserService, CANDIDATE_PORTS
@@ -39,6 +42,7 @@ class Engine:
                                                    coroutineRunner.post)
         self.taskService.nameConflicted.connect(self.nameConflictQueue.add)
         self._packageTracker = NativePackageTracker(self.taskService, self.nameConflictQueue)
+        self.packageExtractor = PackageExtractor(PackageStore()) if sys.platform == "win32" else None
         self.runtimeStatusService = RuntimeStatusService(coroutineRunner)
         self.featureService = FeatureService(self.taskService, self.categoryService, coroutineRunner,
                                              self.runtimeStatusService)
@@ -56,11 +60,15 @@ class Engine:
     def start(self) -> None:
         self.taskService.resumeSaved()
         self._packageTracker.start()
+        if self.packageExtractor is not None:
+            self.packageExtractor.start()
         self.featureService.activate()
         self.browserListener.start()
         self.aria2RpcListener.start()
 
     def stop(self) -> None:
+        if self.packageExtractor is not None:
+            self.packageExtractor.stop()
         self._packageTracker.stop()
         self.taskService.stop()
         self.taskService.flush()

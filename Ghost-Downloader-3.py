@@ -139,7 +139,8 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
         from app.hafen.hoster_queue import HosterQueue
         from app.hafen.queue_shutdown import QueueShutdown
 
-        afterQueue = QueueShutdown(lambda: taskService.tasks, HosterQueue().read, application)
+        afterQueue = QueueShutdown(lambda: taskService.tasks, HosterQueue().read, application,
+                                   extracting=lambda: engine.packageExtractor.busy)
         taskService.taskQueued.connect(lambda _task: afterQueue.check())
         taskService.taskStarted.connect(lambda _task: afterQueue.check())
         application.aboutToQuit.connect(afterQueue.cancel)

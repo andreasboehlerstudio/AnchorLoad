@@ -98,6 +98,7 @@ class NativePackageTracker:
             "task_id": task.taskId,
             "status": task.status.name.lower(),
             "name": task.name,
+            "path": task.outputPath if task.status == TaskStatus.COMPLETED and task.hasOutputFile else "",
             "received": received,
             "total": total,
             "error": "Der Download ist fehlgeschlagen." if task.status == TaskStatus.FAILED else "",

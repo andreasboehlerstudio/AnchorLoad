@@ -22,10 +22,11 @@ class QueueShutdown(QObject):
     changed = Signal()
     waiting = {"WAITING", "RUNNING"}
 
-    def __init__(self, tasks, hosters, parent=None, *, clock=monotonic, shutdown=shutdownWindows):
+    def __init__(self, tasks, hosters, parent=None, *, extracting=lambda: False, clock=monotonic, shutdown=shutdownWindows):
         super().__init__(parent)
         self.tasks = tasks
         self.hosters = hosters
+        self.extracting = extracting
         self.clock = clock
         self.shutdown = shutdown
         self.armed = False
@@ -72,7 +73,7 @@ class QueueShutdown(QObject):
         complete = (bool(self.tracked) and all(jobs.get(key) == "COMPLETED" for key in self.tracked)
                     and (live or not any(key[0] == "hoster" for key in self.tracked))
                     and not any(key[0] == "hoster" and status == "WAITING" for key, status in jobs.items()))
-        if not complete:
+        if not complete or self.extracting():
             self.dismiss()
             return
 

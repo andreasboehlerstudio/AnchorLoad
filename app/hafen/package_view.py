@@ -1,9 +1,13 @@
 """Expandable native Qt overview for imported DLC containers and pasted links."""
 from __future__ import annotations
 
+import sys
+from sqlite3 import Error as DatabaseError
+
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QTreeWidgetItem, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, CaptionLabel, CheckBox, PrimaryPushButton, TitleLabel, TreeWidget
+from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QHeaderView,
+                               QLineEdit, QMessageBox, QTreeWidgetItem, QVBoxLayout, QWidget)
+from qfluentwidgets import BodyLabel, CaptionLabel, CheckBox, PrimaryPushButton, PushButton, TitleLabel, TreeWidget
 from app.hafen.package_store import RETRYABLE
 from app.hafen.language import ui
 
@@ -17,6 +21,11 @@ STATE_LABELS = {
     "handed_off": ("An Linksammler übergeben", "Sent to link grabber"), "cancelled": ("Abgebrochen", "Cancelled"),
     "removed": ("Aus Downloadliste entfernt", "Removed from downloads"),
     "interrupted": ("Vorbereitung unterbrochen", "Preparation interrupted"),
+}
+EXTRACTION_LABELS = {
+    "waiting": ("Entpacken wartet", "Waiting to extract"), "running": ("Entpackt …", "Extracting …"),
+    "completed": ("Entpackt", "Extracted"), "failed": ("Entpackfehler", "Extraction failed"),
+    "interrupted": ("Entpacken unterbrochen", "Extraction interrupted"),
 }
 
 
@@ -61,6 +70,7 @@ class _Node(QTreeWidgetItem):
         self.key = key
         self.error = ""
         self.can_prepare = False
+        self.extraction = ""
         if kind in {"container", "package"}:
             self.setChildIndicatorPolicy(QTreeWidgetItem.ChildIndicatorPolicy.ShowIndicator)
         if kind == "more":
@@ -120,7 +130,16 @@ class PackageView(QWidget):
         layout.addWidget(self.details)
         self.prepare = PrimaryPushButton(ui("In Warteschlange …", "Add to queue …"))
         self.prepare.setEnabled(False)
-        layout.addWidget(self.prepare, alignment=Qt.AlignmentFlag.AlignLeft)
+        actions = QHBoxLayout()
+        actions.addWidget(self.prepare)
+        self.extract = PushButton(ui("Entpacken …", "Extract …"))
+        self.extract.setToolTip(ui("Wähle ein Unterpaket, um automatisches Entpacken einzurichten.",
+                                   "Select a package to configure automatic extraction."))
+        self.extract.setVisible(sys.platform == "win32")
+        self.extract.clicked.connect(self._configure_extraction)
+        actions.addWidget(self.extract)
+        actions.addStretch()
+        layout.addLayout(actions)
         self.tree.itemExpanded.connect(self._opened)
         self.tree.itemCollapsed.connect(self._closed)
         self.tree.itemSelectionChanged.connect(self._selection)
@@ -196,9 +215,22 @@ class PackageView(QWidget):
         failed = self.filter.isChecked()
         if item.kind == "container":
             summaries = self.store.summaries(item.key, failed_only=failed)
-            self._fill(item, "package", ((s.key, _summary_text(s), "", bool(s.ready)) for s in summaries))
+            extraction = self.store.extraction_statuses(item.key)
+
+            def row(summary):
+                state, detail = extraction.get(summary.key, ("", ""))
+                name, count, status, size = _summary_text(summary)
+                if state in EXTRACTION_LABELS:
+                    status = ui(*EXTRACTION_LABELS[state])
+                if state == "waiting" and summary.state == "handed_off":
+                    detail = ui("Dieses Paket liegt im Hoster-Manager. Dort stehen eigene Archivoptionen zur Verfügung.",
+                                "This package is in the hosting manager, which has its own archive options.")
+                return summary.key, (name, count, status, size), detail, bool(summary.ready)
+
+            self._fill(item, "package", (row(s) for s in summaries))
             for index in range(item.childCount()):
                 child = item.child(index)
+                child.extraction = extraction.get(child.key, ("", ""))[0]
                 if child.isExpanded():
                     self._populate(child)
         elif item.kind == "package":
@@ -224,9 +256,65 @@ class PackageView(QWidget):
         items = [item for item in self.tree.selectedItems() if item.kind != "more"]
         self.prepare.setEnabled(any(item.can_prepare for item in items))
         current = self.tree.currentItem()
+        self.extract.setEnabled(len(items) == 1 and current in items and current.kind == "package"
+                                and current.extraction not in {"running", "completed"})
         detail = current.error if current in items else ""
         self.details.setText(detail)
         self.details.setVisible(bool(detail))
+
+    def _configure_extraction(self):
+        from pywintypes import error as CredentialError
+        from app.hafen.accounts import Accounts
+        from app.hafen.archive_extraction import archive_credential
+
+        item = self.tree.currentItem()
+        if item is None or item.kind != "package" or item.extraction in {"running", "completed"}:
+            return
+        package_id = item.key
+        credential = archive_credential(package_id)
+        accounts = Accounts()
+        try:
+            _, saved = accounts.load(credential) if item.extraction else ("", "")
+        except (OSError, CredentialError):
+            QMessageBox.warning(self, "AnchorLoad", ui("Der Passwortspeicher ist nicht verfügbar.", "The password store is unavailable."))
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle(ui("Paket entpacken", "Extract package"))
+        form = QFormLayout(dialog)
+        enabled = CheckBox(ui("Nach dem vollständigen Download entpacken", "Extract after all package files finish"), dialog)
+        enabled.setChecked(True)
+        form.addRow(enabled)
+        password = QLineEdit(dialog)
+        password.setEchoMode(QLineEdit.EchoMode.Password)
+        password.setMaxLength(256)
+        password.setText(saved)
+        form.addRow(ui("Archivpasswort", "Archive password"), password)
+        enabled.toggled.connect(password.setEnabled)
+        hint = BodyLabel(ui("Gilt für AnchorLoad-Downloads dieses Pakets. Die Originalarchive bleiben erhalten.",
+                            "Applies to this package’s AnchorLoad downloads. Original archives are kept."), dialog)
+        hint.setWordWrap(True)
+        form.addRow(hint)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel, dialog)
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText(ui("Speichern", "Save"))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(ui("Abbrechen", "Cancel"))
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                if self.store.extraction_state(package_id) in {"running", "completed"}:
+                    return
+                has_password = bool(password.text())
+                if enabled.isChecked() and has_password:
+                    accounts.save(credential, package_id, password.text())
+                elif saved:
+                    accounts.remove(credential)
+                self.store.configure_extraction(package_id, enabled.isChecked(), has_password)
+                self.refresh()
+            except (OSError, CredentialError, DatabaseError):
+                QMessageBox.warning(self, "AnchorLoad", ui("Die Entpackoption konnte nicht gespeichert werden.",
+                                                           "The extraction setting could not be saved."))
 
     def _prepare(self):
         entries = {}
