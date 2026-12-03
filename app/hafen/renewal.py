@@ -6,8 +6,9 @@ from dataclasses import replace
 from urllib.parse import urlsplit
 
 from app.hafen.accounts import Accounts
-from app.hafen.providers import DDownload, LinkSnappy, ProviderError
-from app.models.task import TaskError
+from app.hafen.providers import DDownload, GOFILE, GoFile, LinkSnappy, ProviderError, gofileCode
+from app.models.task import RemoteFile, ResourceTaskOptions, TaskError
+from app.platform.filesystem import toSafeFilename
 
 
 EXPIRED_STATUS = {401, 403, 404, 410}
@@ -32,16 +33,20 @@ def validate_replacement(old, new, partial):
         raise TaskError("Die Identität der Ersatzdatei ist nicht bestätigt. Der Teildownload bleibt erhalten.")
 
 
-def resolve_saved(provider, source):
-    if provider not in {"DDownload", "LinkSnappy"}:
+def resolve_saved(provider, source, filename=""):
+    if provider not in {"DDownload", "LinkSnappy", GOFILE}:
         raise TaskError("Unbekanntes Downloadkonto.")
     try:
         user, secret = Accounts().load(provider)
     except Exception:
         raise TaskError("Der Zugangsspeicher konnte nicht geöffnet werden.") from None
     if not secret:
+        if provider == GOFILE:
+            raise TaskError("Bitte den GoFile-Premium-API-Token unter Konten hinterlegen.")
         raise TaskError("Bitte das Downloadkonto im Link-Eingang hinterlegen.")
     try:
+        if provider == GOFILE:
+            return GoFile(secret).resolve(source, filename)
         account = DDownload(secret) if provider == "DDownload" else LinkSnappy(user, secret)
         return account.resolve(source)
     except ProviderError as exc:
@@ -72,4 +77,25 @@ async def parse_provider_task(options):
     task = buildTask(replace(transfer, file=file))
     task.url = options.url
     task.providerName = options.providerName
+    return task
+
+
+def build_gofile_task(options):
+    from http_pack.pack import buildTask
+
+    code = gofileCode(options.url)
+    if not code:
+        raise TaskError("Dieser Link ist keine unterstützte GoFile-Freigabe.")
+    sourceName = options.name.strip() if isinstance(options, ResourceTaskOptions) else ""
+    if sourceName.casefold() in {code.casefold(), f"{code.casefold()}.html", "n.a", "n.a.", "n/a"}:
+        sourceName = ""
+    fallback = f"GoFile-{code}"
+    name = toSafeFilename(sourceName, fallback=fallback) if sourceName else fallback
+    prepared = replace(options, file=RemoteFile(name, 0, False), providerName=GOFILE, shouldRequireFile=True)
+    if isinstance(prepared, ResourceTaskOptions):
+        prepared = replace(prepared, name=name)
+    task = buildTask(prepared)
+    task.providerName = GOFILE
+    task.providerFileName = sourceName
+    task.steps[0].url = ""
     return task

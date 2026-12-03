@@ -18,6 +18,7 @@ from app.client import buildClient, toEmulation
 from app.config.cfg import cfg
 from app.models.task import Task, TaskError, TaskOptions, TaskStep, TaskStatus, SpecialFileSize
 from app.hafen.renewal import EXPIRED_STATUS, entity_origin, probe_transfer, resolve_saved, strong_tag, validate_replacement
+from app.hafen.providers import GOFILE, GoFileTransfer, gofileCode
 from app.platform.file_writer import FileWriter
 
 STREAM_READ_TIMEOUT = 30
@@ -68,7 +69,16 @@ class HttpSubworker:
 class HttpTask(Task):
     packId: str = "http"
     providerName: str = ""
+    providerFileName: str = ""
     canEdit = True
+    claimRemoteName = None
+
+    @property
+    def needsRemoteName(self):
+        if self.providerName != GOFILE or self.providerFileName or self.steps[0].entityOrigin:
+            return False
+        fallback = f"GoFile-{gofileCode(self.url)}"
+        return self.name.split("(", 1)[0] == fallback
 
     def relink(self, newTask: Task) -> None:
         if newTask.packId not in {"http", "github", "zip", "ffmpeg"}:
@@ -95,6 +105,7 @@ class HttpTask(Task):
         new._bindTask(self)
         self.url = newTask.url
         self.providerName = getattr(newTask, "providerName", "")
+        self.providerFileName = getattr(newTask, "providerFileName", "")
         self.packId = "github" if newTask.packId == "github" or type(new) is not HttpTaskStep else "http"
         self.steps[0] = new
         self.updateStatus()
@@ -540,10 +551,13 @@ class HttpTaskStep(TaskStep):
             logger.opt(exception=error).error("下载分片失败，将在 5 秒后重试 {}", self.outputPath)
 
     def _transferClient(self):
+        provider = getattr(self.task, "providerName", "")
         return buildClient(emulation=self._emulation, userAgent=self.userAgent or None, readTimeout=STREAM_READ_TIMEOUT,
-                           shouldVerifySsl=True if getattr(self.task, "providerName", "") else None)
+                           shouldVerifySsl=True if provider else None, shouldFollowRedirects=provider != GOFILE)
 
     def _checkEntity(self, response, status):
+        if getattr(self.task, "providerName", "") == GOFILE and 300 <= status < 400:
+            raise TaskError("Der GoFile-Dateiserver hat auf eine andere Adresse verwiesen.")
         if status in {200, 206} and (self.shouldRequireFile or self.task.dlcEntryIds
                                      or getattr(self.task, "providerName", "")):
             requireFileResponse(response.headers)
@@ -558,13 +572,29 @@ class HttpTaskStep(TaskStep):
 
     async def _renewTransfer(self):
         task = self.task
-        url = await asyncio.to_thread(resolve_saved, task.providerName, task.url)
-        options = TaskOptions(url=url, providerName=task.providerName, headers=dict(self.headers),
+        if task.providerName == GOFILE:
+            location = await asyncio.to_thread(resolve_saved, GOFILE, task.url, task.providerFileName)
+        else:
+            location = await asyncio.to_thread(resolve_saved, task.providerName, task.url)
+        headers = dict(self.headers)
+        if isinstance(location, GoFileTransfer):
+            url = location.url
+            headers.update(location.headers)
+        else:
+            url = location
+        options = TaskOptions(url=url, providerName=task.providerName, headers=headers,
                               clientProfile=self.clientProfile, userAgent=self.userAgent)
         replacement = await probe_transfer(options)
         partial = any(sw.receivedBytes for sw in self.subworkers)
         validate_replacement(self, replacement, partial)
-        self.url = self._effectiveUrl = url
+        if isinstance(location, GoFileTransfer) and task.claimRemoteName and not partial:
+            await task.claimRemoteName(location.name or replacement.name)
+            task.claimRemoteName = None
+        self._effectiveUrl = url
+        if isinstance(location, GoFileTransfer):
+            self._effectiveHeaders.update(location.headers)
+        else:
+            self.url = url
         self.entityTag, self.entityOrigin = replacement.entityTag, replacement.entityOrigin
         self.lastModified = replacement.lastModified
         self.requireEntityTag = bool(partial)
@@ -605,6 +635,9 @@ class HttpTaskStep(TaskStep):
             self.subworkers = self._buildSubworkers()
 
         try:
+            if getattr(self.task, "providerName", "") == GOFILE:
+                await self._renewTransfer()
+                isResuming = any(sw.receivedBytes for sw in self.subworkers)
             async with FileWriter(self.outputPath) as writer:
                 self._writer = writer
                 if not isResuming and self.fileSize > 0:
@@ -675,6 +708,10 @@ class HttpTaskStep(TaskStep):
             raise
         finally:
             self._writer = None
+            if getattr(self.task, "providerName", "") == GOFILE:
+                self.task.claimRemoteName = None
+                self._effectiveUrl = ""
+                self._effectiveHeaders.clear()
             if shouldDeleteRecord:
                 self._deleteRecord()
                 if cfg.shouldPreserveLastModified.value and self.lastModified:

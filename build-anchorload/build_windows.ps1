@@ -15,13 +15,10 @@ $Destination = Join-Path $BuildDir 'AnchorLoad'
 if (Test-Path -LiteralPath $Destination) { throw "Ziel existiert bereits: $Destination. Bitte ein neues BuildDir wählen." }
 New-Item -ItemType Directory -Force $BuildDir | Out-Null
 $Uv = (Get-Command uv -ErrorAction Stop).Source
-Invoke-Checked $Uv @('python','install','3.13.15','3.11.15')
+Invoke-Checked $Uv @('python','install','3.13.15')
 $PyMain = (& $Uv python find --managed-python 3.13.15 | Select-Object -Last 1)
 if ($LASTEXITCODE -ne 0) { throw 'CPython 3.13.15 fehlt.' }
-$PyImport = (& $Uv python find --managed-python 3.11.15 | Select-Object -Last 1)
-if ($LASTEXITCODE -ne 0) { throw 'CPython 3.11.15 fehlt.' }
 $GuiEnv = Join-Path $BuildDir 'gui-env'
-$ImportEnv = Join-Path $BuildDir 'pyload-env'
 $OldEnv = $env:UV_PROJECT_ENVIRONMENT
 try {
     $env:UV_PROJECT_ENVIRONMENT = $GuiEnv
@@ -29,17 +26,16 @@ try {
 } finally {
     $env:UV_PROJECT_ENVIRONMENT = $OldEnv
 }
-Invoke-Checked $Uv @('venv',$ImportEnv,'--python',$PyImport)
-$ImportPython = Join-Path $ImportEnv 'Scripts\python.exe'
-$Lock = Join-Path $SourceDir 'app\hafen\pyload-runtime-requirements.txt'
-Invoke-Checked $Uv @('pip','install','--python',$ImportPython,'--prerelease=allow','-r',$Lock)
 $Icon = Get-ChildItem (Join-Path $SourceDir 'app\hafen') -Filter '*.ico' -File | Select-Object -First 1
 if (-not $Icon) { throw 'Programmicon fehlt.' }
 Invoke-Checked $PyMain @((Join-Path $PSScriptRoot 'package.py'),'--source',$SourceDir,'--python',(Split-Path $PyMain),'--venv',$GuiEnv,'--dest',$Destination,'--icon',$Icon.FullName)
-Invoke-Checked $PyImport @((Join-Path $PSScriptRoot 'build_pyload_runtime.py'),(Split-Path $PyImport),$ImportEnv,(Join-Path $Destination 'pyload-runtime'))
 $SourceInfo = Join-Path $PSScriptRoot 'Hoster-Komponenten.txt'
 $ComponentsDest = Join-Path $Destination 'components'
 New-Item -ItemType Directory $ComponentsDest | Out-Null
+$DecoderDest = Join-Path $ComponentsDest 'dlc'
+$Lock = Join-Path $SourceDir 'app\hafen\pyload-runtime-requirements.txt'
+Invoke-Checked $Uv @('pip','install','--python',$PyMain,'--target',$DecoderDest,'--no-deps','-r',$Lock)
+Invoke-Checked $PyMain @((Join-Path $PSScriptRoot 'build_dlc_decoder.py'),(Join-Path $SourceDir 'third-party\pyload_ng-0.5.0b3.dev102.tar.gz'),$DecoderDest)
 Invoke-Checked $PyMain @((Join-Path $PSScriptRoot 'build_recorder.py'), (Join-Path $BuildDir 'spytify-2.0.2.zip'), (Join-Path $ComponentsDest 'spytify'))
 Invoke-Checked $PyMain @((Join-Path $PSScriptRoot 'build_streaming.py'), (Join-Path $BuildDir 'streaming-cache'), (Join-Path $ComponentsDest 'streaming'))
 if ($Components) {

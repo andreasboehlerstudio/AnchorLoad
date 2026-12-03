@@ -16,6 +16,13 @@ def files(source, members):
                     yield path
 
 
+def zipCompression(relative):
+    if relative == Path('runtime/python313.zip'):
+        # The stdlib ZIP is stored so Python can read it before zlib loads.
+        return zipfile.ZIP_DEFLATED
+    return zipfile.ZIP_STORED if relative.suffix.lower() in {'.zip', '.jar', '.jpg', '.png', '.webp', '.crx'} else zipfile.ZIP_DEFLATED
+
+
 parser = argparse.ArgumentParser()
 parser.add_argument('stage', choices=['static', 'release'])
 parser.add_argument('folder', type=Path)
@@ -29,20 +36,24 @@ streaming = [f'components/streaming/{name}' for name in (
     'ffmpeg/GPL-3.0.txt',
     'm3u8/N_m3u8DL-RE.exe', 'm3u8/LICENSE.txt',
 )]
-members = ['components', 'runtime', 'pyload-runtime'] if opts.stage == 'static' else ['app', 'features', 'Ghost-Downloader-3.py', 'anchorload_start.py', 'AnchorLoad.exe', 'LICENSE', 'versions.json']
+staticMembers = ['components', 'runtime']
+decoder = 'components/dlc/anchorload_dlc_decoder.py'
+if not (opts.folder / decoder).is_file():
+    staticMembers.append('pyload-runtime')
+    decoder = 'pyload-runtime/python.exe'
+members = staticMembers if opts.stage == 'static' else ['app', 'features', 'Ghost-Downloader-3.py', 'anchorload_start.py', 'AnchorLoad.exe', 'LICENSE', 'versions.json']
 if opts.stage == 'release':
     if opts.add_full_components:
         members += fullComponents
     members += [extra.name for extra in opts.folder.glob('*.txt')]
     members += [extra.name for extra in opts.folder.glob('*.md')]
 
-with zipfile.ZipFile(opts.archive, 'w' if opts.stage == 'static' else 'a', compression=zipfile.ZIP_DEFLATED, compresslevel=3, allowZip64=True) as archive:
+with zipfile.ZipFile(opts.archive, 'w' if opts.stage == 'static' else 'a', compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as archive:
     for path in files(opts.folder, members):
         relative = path.relative_to(opts.folder)
         if opts.compact and any(relative.is_relative_to(component) for component in fullComponents):
             continue
-        compression = zipfile.ZIP_STORED if path.suffix.lower() in {'.zip', '.jar', '.jpg', '.png', '.webp', '.crx'} else zipfile.ZIP_DEFLATED
-        archive.write(path, 'AnchorLoad/' + path.relative_to(opts.folder).as_posix(), compress_type=compression)
+        archive.write(path, 'AnchorLoad/' + relative.as_posix(), compress_type=zipCompression(relative))
     print('Archive entries', len(archive.infolist()), flush=True)
 if opts.stage == 'release':
     with zipfile.ZipFile(opts.archive) as archive:
@@ -51,7 +62,7 @@ if opts.stage == 'release':
         assert archive.testzip() is None
         assert all(('AnchorLoad/' + name in names) == (not opts.compact) for name in (*fullComponents[:2], *streaming))
         assert all('AnchorLoad/' + name in names for name in (
-            'AnchorLoad.exe', 'pyload-runtime/python.exe', 'runtime/pythonw.exe', 'app/hafen/jdbridge.py',
+            'AnchorLoad.exe', decoder, 'runtime/pythonw.exe', 'app/hafen/jdbridge.py',
             'app/hafen/providers.py', 'app/hafen/AnchorLoadQueue.jar', 'app/hafen/task_tracking.py',
             'app/hafen/package_store.py', 'app/hafen/package_view.py', 'app/hafen/hoster_queue_view.py',
             'features/mirror_pack/manifest.toml',

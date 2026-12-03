@@ -14,7 +14,7 @@ from loguru import logger
 from app.client import buildClient, toEmulation
 from app.config.cfg import cfg
 from app.i18n import N
-from app.hafen.providers import HOSTER_PAGES, hostOf
+from app.hafen.providers import GOFILE, HOSTER_PAGES, hostOf
 from app.models.pack import FeaturePack, TaskParser
 from app.models.task import (
     RemoteFile, Task, TaskError, TaskOptions, ResourceTaskOptions, SpecialFileSize,
@@ -49,7 +49,8 @@ async def probe(options: TaskOptions) -> RemoteFile:
         options.sourceUserAgent,
     )
     client = buildClient(emulation=emulation, userAgent=userAgent or None, timeout=30,
-                         shouldVerifySsl=True if options.providerName else None)
+                         shouldVerifySsl=True if options.providerName else None,
+                         shouldFollowRedirects=options.providerName != GOFILE)
 
     def rangeTotal(h: dict) -> int:
         cr = h.get("content-range", "")

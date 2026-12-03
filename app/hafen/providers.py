@@ -1,4 +1,4 @@
-"""DLC, LinkSnappy and DDownload integration for AnchorLoad. Blocking worker API."""
+"""DLC and hoster integrations for AnchorLoad. Blocking worker API."""
 import http.cookiejar
 import json
 import re
@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.hafen.dlc_package import DlcPackage, is_web_url as _web_url, read_package_records
@@ -19,6 +20,7 @@ class ProviderError(RuntimeError):
 
 
 DDOWNLOAD_HOSTS = frozenset({"ddownload.com", "ddl.to", "ddl.ch"})
+GOFILE = "GoFile"
 HOSTER_PAGES = DDOWNLOAD_HOSTS | {"rapidgator.net", "rg.to", "gofile.io", "1fichier.com",
                                "nitroflare.com", "turbobit.net", "katfile.com", "filefactory.com"}
 
@@ -37,8 +39,10 @@ class _BlockRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class _API:
-    def __init__(self, base):
+    def __init__(self, base, *, headers=None, readErrorResponse=False):
         self.base = base
+        self.headers = {"Accept": "application/json", "User-Agent": "AnchorLoad/1", **(headers or {})}
+        self.readErrorResponse = readErrorResponse
         self.opener = urllib.request.build_opener(
             _BlockRedirect(), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
         )
@@ -47,12 +51,15 @@ class _API:
         location = self.base + endpoint
         if query:
             location += "?" + urllib.parse.urlencode(query)
-        request = urllib.request.Request(location, headers={"Accept": "application/json", "User-Agent": "AnchorLoad/1"})
+        request = urllib.request.Request(location, headers=self.headers)
         try:
             with self.opener.open(request, timeout=30) as reply:
                 body = reply.read(2_000_001)
         except urllib.error.HTTPError as error:
-            raise ProviderError(f"Der Anbieter hat die Anfrage abgelehnt (HTTP {error.code}).") from None
+            with error:
+                if not self.readErrorResponse or 300 <= error.code < 400:
+                    raise ProviderError(f"Der Anbieter hat die Anfrage abgelehnt (HTTP {error.code}).") from None
+                body = error.read(2_000_001)
         except (OSError, ValueError):
             raise ProviderError("Der Anbieter ist nicht erreichbar. Bitte Verbindung prüfen.") from None
         if len(body) > 2_000_000:
@@ -64,6 +71,87 @@ class _API:
         if not isinstance(response, dict):
             raise ProviderError("Der Anbieter hat ein unbekanntes Antwortformat geliefert.")
         return response
+
+
+def gofileCode(url):
+    try:
+        parts = urllib.parse.urlsplit(url)
+        if (parts.scheme != "https" or parts.hostname not in {"gofile.io", "www.gofile.io"}
+                or parts.username is not None or parts.port not in (None, 443)):
+            return ""
+    except ValueError:
+        return ""
+    match = re.fullmatch(r"/d/([A-Za-z0-9]{6}|[A-Za-z0-9]{8})/?", parts.path)
+    return match[1] if match else ""
+
+
+def isGofileStorageUrl(url):
+    if not isinstance(url, str):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return (parts.scheme == "https" and parts.username is None and parts.port in (None, 443)
+                and re.fullmatch(r"store[a-z0-9-]*\.gofile\.io", parts.hostname or "") is not None
+                and parts.path.startswith(("/download/web/", "/download/direct/")))
+    except ValueError:
+        return False
+
+
+@dataclass(frozen=True)
+class GoFileTransfer:
+    url: str = field(repr=False)
+    headers: dict[str, str] = field(repr=False)
+    name: str = ""
+
+
+class GoFile:
+    def __init__(self, token):
+        self.token = token.strip()
+        if not re.fullmatch(r"[A-Za-z0-9._~+/=-]+", self.token):
+            raise ProviderError("Bitte einen gültigen GoFile-Premium-API-Token unter Konten hinterlegen.")
+        self.api = _API("https://api.gofile.io/", headers={"Authorization": f"Bearer {self.token}"},
+                        readErrorResponse=True)
+
+    def resolve(self, url, filename=""):
+        code = gofileCode(url)
+        if not code:
+            raise ProviderError("Dieser Link ist keine unterstützte GoFile-Freigabe.")
+        response = self.api.get(f"contents/{code}", page=1, pageSize=100, maxdepth=1)
+        status = str(response.get("status", "")).lower()
+        data = response.get("data")
+        if status != "ok" or not isinstance(data, dict):
+            if status in {"error-token", "error-notpremium"}:
+                raise ProviderError("GoFile verlangt einen gültigen Premium-API-Token. Hinterlege ihn unter Konten.")
+            if status == "error-notfound":
+                raise ProviderError("Die GoFile-Freigabe wurde nicht gefunden oder ist abgelaufen.")
+            if "password" in status:
+                raise ProviderError("Diese GoFile-Freigabe ist passwortgeschützt.")
+            if status == "error-ratelimit":
+                raise ProviderError("GoFile hat zu viele Anfragen erhalten. Versuche es später erneut.")
+            raise ProviderError("GoFile hat den Zugriff auf diese Freigabe verweigert.")
+        if data.get("type") == "folder":
+            data = self._fileFromFolder(data, response.get("metadata"), filename)
+        link = data.get("link")
+        if data.get("type") != "file" or not isGofileStorageUrl(link):
+            raise ProviderError("GoFile hat keinen gültigen Dateilink geliefert.")
+        name = data.get("name")
+        return GoFileTransfer(link, {"cookie": f"accountToken={self.token}"},
+                              name if isinstance(name, str) else "")
+
+    def _fileFromFolder(self, folder, metadata, filename):
+        children = folder.get("children")
+        if not isinstance(children, dict):
+            raise ProviderError("GoFile hat keine Dateien für diese Freigabe gemeldet.")
+        files = [child for child in children.values() if isinstance(child, dict) and child.get("type") == "file"]
+        more = isinstance(metadata, dict) and metadata.get("hasNextPage") is True
+        if len(children) == 1 and len(files) == 1 and not more:
+            return files[0]
+        byName = [file for file in files if isinstance(file.get("name"), str) and file["name"].casefold() == filename.casefold()]
+        if filename and len(byName) == 1 and not more:
+            return byName[0]
+        if not children and not more:
+            raise ProviderError("Die GoFile-Freigabe ist leer.")
+        raise ProviderError("Die GoFile-Freigabe enthält mehrere Einträge. Verwende den Freigabelink für die einzelne Datei.")
 
 
 class DDownload:
@@ -181,6 +269,8 @@ class PyLoadImporter:
                 raise ProviderError("Der lokale DLC-Import ist fehlgeschlagen.") from None
         if error := payload.get("error"):
             message = {
+                "ImportError": "Der lokale pyLoad-Decoder konnte nicht geladen werden.",
+                "ModuleNotFoundError": "In der lokalen pyLoad-Laufzeit fehlt ein Modul.",
                 "KeyServiceUnavailable": "Der DLC-Schlüsseldienst ist gerade nicht erreichbar. Bitte später erneut versuchen.",
                 "KeyRejected": "Der Schlüsseldienst hat keinen gültigen Schlüssel für diese DLC geliefert.",
             }.get(error, "Die DLC-Datei ist beschädigt oder nutzt ein unbekanntes Format.")

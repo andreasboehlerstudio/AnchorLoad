@@ -20,7 +20,7 @@ from qfluentwidgets.common.style_sheet import updateStyleSheet
 from qfluentwidgets.components.dialog_box.mask_dialog_base import MaskDialogBase
 
 from app.config.cfg import CloseMode, cfg
-from app.config.constants import DONATE_URL, FEEDBACK_URL, RELEASES_URL
+from app.config.constants import ANCHORLOAD_ICON, DONATE_URL, FEEDBACK_URL, RELEASES_URL
 from app.config.paths import APP_DATA_DIR
 from app.platform.desktop import raiseWindow, revealInFolder
 from app.services.task_draft import TaskDraft
@@ -29,7 +29,7 @@ from app.models.task import TaskError, TaskStatus
 from app.services.port_listener import PortListener
 from app.signal_bus import signalBus
 from app.view.components.labels import IconBodyLabel
-from app.hafen.inbox import Inbox, ICON, localContainer
+from app.hafen.dlc_package import localContainer
 from app.hafen.package_store import PackageStore
 
 if sys.platform == "darwin":
@@ -132,7 +132,7 @@ class MainWindow(MSFluentWindow):
         self._bind()
 
     def _initWidget(self) -> None:
-        self.setWindowIcon(QIcon(str(ICON)))
+        self.setWindowIcon(QIcon(str(ANCHORLOAD_ICON)))
         self.setWindowTitle("AnchorLoad")
         self.setMinimumSize(960, 540)
         if sys.platform == "darwin" and cfg.backgroundEffect.value != "None":
@@ -150,20 +150,16 @@ class MainWindow(MSFluentWindow):
 
     def _initLayout(self) -> None:
         self.navigationInterface.addItem(
+            routeKey="QueuePage", icon=FluentIcon.DOWNLOAD, text="Downloads",
+            onClick=self.showTasks, position=NavigationItemPosition.TOP,
+        )
+        self.navigationInterface.addItem(
             routeKey="AnchorLoadInbox", icon=FluentIcon.FOLDER_ADD, text=ui("Eingang", 'Inbox'),
             onClick=self.showInbox, position=NavigationItemPosition.TOP,
         )
         self.navigationInterface.addItem(
-            routeKey="DlcPackageView", icon=FluentIcon.FOLDER, text=ui("Pakete", "Packages"),
-            onClick=lambda: self.showPackages(), position=NavigationItemPosition.TOP,
-        )
-        self.navigationInterface.addItem(
             routeKey="RecordingPage", icon=FluentIcon.MUSIC, text="Audio",
             onClick=lambda: self.showRecorder(), position=NavigationItemPosition.TOP,
-        )
-        self.navigationInterface.addItem(
-            routeKey="TaskPage", icon=FluentIcon.DOWNLOAD, text="Downloads",
-            onClick=self.showTasks, position=NavigationItemPosition.TOP,
         )
         self.navigationInterface.addItem(
             routeKey="addTaskButton", icon=FluentIcon.ADD, text=ui("Direktlink", 'Direct link'),
@@ -178,14 +174,29 @@ class MainWindow(MSFluentWindow):
             routeKey="SettingPage", icon=FluentIcon.SETTING, text=self.tr("设置"),
             onClick=self.showSettings, position=NavigationItemPosition.BOTTOM,
         )
-        self.showInbox()
+        self.showTasks()
 
-    def showInbox(self) -> None:
-        self._showPage("AnchorLoadInbox", lambda: Inbox(
+    def _createInbox(self):
+        from app.hafen.inbox import Inbox
+
+        return Inbox(
             self._coroutineRunner, self.openDownloadDraft, parent=self,
             packageStore=self._packageStore, showPackages=self.showPackages,
             showRecorder=self.showRecorder, showTasks=self.showTasks,
-        ))
+        )
+
+    def showInbox(self) -> None:
+        self._showPage("AnchorLoadInbox", self._createInbox)
+
+    def _preparePackage(self, entries):
+        inbox = self._ensurePage("AnchorLoadInbox", self._createInbox)
+        inbox.preparePackage(entries)
+
+    def setStartupReady(self, ready):
+        self.setAcceptDrops(ready)
+        for key in ("AnchorLoadInbox", "RecordingPage", "addTaskButton", "SettingPage"):
+            self.navigationInterface.widget(key).setEnabled(ready)
+        self._pages["QueuePage"].setStartupReady(ready)
 
     def showRecorder(self, link=None):
         from app.hafen.recording import RecordingPage
@@ -195,17 +206,13 @@ class MainWindow(MSFluentWindow):
             page.link.setText(link)
 
     def showPackages(self, container_id=None) -> None:
-        def create():
-            from app.hafen.package_view import PackageView
-
-            view = PackageView(self._packageStore, parent=self)
-            view.prepareRequested.connect(self._pages["AnchorLoadInbox"].preparePackage)
-            return view
-        self._showPage("DlcPackageView", create)
-        view = self._pages["DlcPackageView"]
-        view.refresh()
+        self.showTasks()
+        view = self._pages["QueuePage"]
+        self.searchEdit.clear()
         if container_id:
-            view.focus_container(container_id)
+            view.focusContainer(container_id)
+        else:
+            view.setScope("packages")
 
     def setupPacks(self) -> None:
         for PageClass in self._featureService.pages():
@@ -220,12 +227,25 @@ class MainWindow(MSFluentWindow):
             )
 
     def showTasks(self) -> None:
+        from app.view.pages.queue_page import QueuePage
+
+        def create():
+            view = QueuePage(self._packageStore, self._taskService, self._categoryService, self)
+            view.prepareRequested.connect(self._preparePackage)
+            view.addRequested.connect(lambda: self.openDownloadDraft([]))
+            view.advancedRequested.connect(self.showAdvancedTasks)
+            return view
+
+        self._showPage("QueuePage", create)
+
+    def showAdvancedTasks(self) -> None:
         from app.view.pages.task_page import TaskPage
 
         self._showPage("TaskPage", lambda: TaskPage(
             self._taskService, self._featureService,
             self._categoryService, self._speedMeter, self._plan, parent=self, afterQueue=self._afterQueue,
         ))
+        self.navigationInterface.setCurrentItem("QueuePage")
 
     def showSettings(self) -> None:
         from app.view.pages.setting_page import createSettingPage
@@ -244,10 +264,8 @@ class MainWindow(MSFluentWindow):
             return self._darkBackgroundColor if isDarkTheme() else self._lightBackgroundColor
         return QColor(0, 0, 0, 0)
 
-    def _showPage(self, routeKey: str, createPage: Callable[[], QWidget]) -> None:
+    def _ensurePage(self, routeKey: str, createPage: Callable[[], QWidget]) -> QWidget:
         page = self._pages.get(routeKey)
-        if page is not None and page is self.stackedWidget.currentWidget():
-            return
         if page is None:
             page = createPage()
             page.setObjectName(routeKey)
@@ -258,6 +276,13 @@ class MainWindow(MSFluentWindow):
             if self.stackedWidget.count() == 1:
                 self.stackedWidget.currentChanged.connect(self._onCurrentInterfaceChanged)
                 qrouter.setDefaultRouteKey(self.stackedWidget, routeKey)
+        return page
+
+    def _showPage(self, routeKey: str, createPage: Callable[[], QWidget]) -> None:
+        page = self._pages.get(routeKey)
+        if page is not None and page is self.stackedWidget.currentWidget():
+            return
+        page = self._ensurePage(routeKey, createPage)
         self.switchTo(page)
         self.navigationInterface.setCurrentItem(routeKey)
         self._updateSearchTarget(page)
@@ -320,12 +345,13 @@ class MainWindow(MSFluentWindow):
             inbox.importFiles([path for path in paths if path is not None])
 
     def openDownloadDraft(self, urls: list[str], dlcEntries: dict[str, list[str]] | None = None,
-                          providerLinks: dict[str, tuple[str, str]] | None = None) -> None:
+                          providerLinks: dict[str, tuple[str, str]] | None = None,
+                          packageNames: dict[str, str] | None = None) -> None:
         dialog = self._draftDialog
         if providerLinks:
             self._draft.setProviderLinks(providerLinks)
         if dlcEntries:
-            self._draft.attachPackageEntries(dlcEntries)
+            self._draft.attachPackageEntries(dlcEntries, packageNames)
             dialog.setQueueOnly()
         if urls:
             dialog.addUrls(urls)
@@ -539,8 +565,8 @@ class MainWindow(MSFluentWindow):
         event.accept()
         if mode == CloseMode.QUIT:
             QApplication.quit()
-        else:
-            self._pages["AnchorLoadInbox"].closeClickLoad()
+        elif inbox := self._pages.get("AnchorLoadInbox"):
+            inbox.closeClickLoad()
 
     def setVisible(self, visible: bool) -> None:
         # 主窗口隐藏时 setGeometry 不传给原生窗口，事件循环一跑就被改回，所以在首次显示前设置

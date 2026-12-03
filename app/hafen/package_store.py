@@ -13,6 +13,7 @@ from uuid import uuid4
 MAX_FILES = 10_000
 RETRYABLE = ("imported", "failed", "cancelled", "removed", "interrupted")
 STATES = frozenset((*RETRYABLE, "resolving", "prepared", "handed_off",
+                    "gofile_queued", "gofile_checking",
                     "waiting", "running", "paused", "completed"))
 
 
@@ -33,6 +34,15 @@ class Entry:
 class ImportResult:
     container_id: str
     entries: list[Entry]
+
+
+@dataclass(frozen=True)
+class QueueEntry:
+    container_id: str
+    container_name: str
+    package_name: str
+    extraction: str
+    entry: Entry
 
 
 @dataclass(frozen=True)
@@ -77,7 +87,7 @@ INSERT INTO changes SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM changes);
 ENTRY_FIELDS = "e.id AS entry_id, e.package_id, e.url, e.name, e.size, e.status, e.received, e.error, e.task_id"
 TOTALS = f"""
  COUNT(e.id) AS count, SUM(e.status='completed') AS finished, SUM(e.status='failed') AS failed,
- SUM(e.status='running') AS running, COUNT(e.size) AS known,
+ SUM(e.status IN ('running','gofile_checking')) AS running, COUNT(e.size) AS known,
  SUM(e.status IN ({",".join(repr(s) for s in RETRYABLE)})) AS ready,
  TOTAL(e.size) AS total,
  TOTAL(CASE WHEN e.size IS NOT NULL THEN MIN(e.size, e.received) ELSE 0 END) AS received,
@@ -300,6 +310,15 @@ class PackageStore:
             sql += " AND e.status='failed'"
         with closing(self._connect()) as db:
             return [Entry(**dict(r)) for r in db.execute(sql + " ORDER BY e.rowid LIMIT ?", (package_id, int(limit)))]
+
+    def queue_entries(self):
+        sql = f"""SELECT c.id, c.name, p.name, COALESCE(a.state,''), {ENTRY_FIELDS}
+                  FROM containers c JOIN packages p ON p.container_id=c.id
+                   JOIN entries e ON e.package_id=p.id
+                   LEFT JOIN package_extraction a ON a.package_id=p.id
+                  ORDER BY c.rowid DESC, p.rowid, e.rowid"""
+        with closing(self._connect()) as db:
+            return [QueueEntry(*row[:4], Entry(*row[4:])) for row in db.execute(sql)]
 
     def actionable(self, kind, key, failed_only=False):
         column = {"container": "p.container_id", "package": "p.id", "file": "e.id"}[kind]

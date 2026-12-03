@@ -7,7 +7,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (
@@ -16,25 +16,16 @@ from PySide6.QtWidgets import (
 )
 from qfluentwidgets import BodyLabel, CaptionLabel, FluentIcon, PrimaryPushButton, PushButton, SubtitleLabel, TitleLabel, isDarkTheme, qconfig
 
-from app.config.paths import EXECUTABLE_DIR
+from app.config.constants import ANCHORLOAD_ICON as ICON
+from app.hafen.container_runtime import containerPython
+from app.hafen.dlc_package import localContainer
 from app.hafen.accounts import Accounts
+from app.hafen.providers import GOFILE, gofileCode
 
-ICON = Path(__file__).with_name("hafen.ico")
 DIRECT = "Direktdownload"
 DDE = "DDownload"
 SNAPPY = "LinkSnappy"
 PLUGINS = "JDownloader-Plug-ins"
-
-
-def localContainer(value):
-    uri = QUrl(value)
-    if uri.isLocalFile():
-        path = Path(uri.toLocalFile())
-    elif "://" not in value:
-        path = Path(value)
-    else:
-        return None
-    return path if path.suffix.casefold() == ".dlc" else None
 
 
 def linkBatches(urls):
@@ -62,8 +53,8 @@ class AccountDialog(QDialog):
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(12)
         self.provider = QComboBox()
-        self.provider.addItems([DDE, SNAPPY])
-        self.provider.setCurrentText(provider if provider in (DDE, SNAPPY) else DDE)
+        self.provider.addItems([DDE, SNAPPY, GOFILE])
+        self.provider.setCurrentText(provider if provider in (DDE, SNAPPY, GOFILE) else DDE)
         self.user = QLineEdit()
         self.secret = QLineEdit()
         self.secret.setEchoMode(QLineEdit.EchoMode.Password)
@@ -93,7 +84,9 @@ class AccountDialog(QDialog):
     def load(self, service):
         self.userLabel.setVisible(service == SNAPPY)
         self.user.setVisible(service == SNAPPY)
-        self.secretLabel.setText(ui("Passwort", 'Password') if service == SNAPPY else ui("API-Schlüssel", 'API key'))
+        labels = {SNAPPY: ui("Passwort", 'Password'), DDE: ui("API-Schlüssel", 'API key'),
+                  GOFILE: ui("Premium-API-Token", "Premium API token")}
+        self.secretLabel.setText(labels[service])
         self.user.clear()
         self.secret.clear()
         try:
@@ -167,7 +160,7 @@ class Inbox(QScrollArea):
         self.clickLoadButton = PushButton(ui("Click’n’Load aktivieren", 'Enable Click’n’Load'))
         self.pluginsButton = PushButton(ui("Plug-in-Fenster öffnen", 'Open plug-in manager'))
         self.method = QComboBox()
-        for key in (DIRECT, SNAPPY, DDE, PLUGINS):
+        for key in (DIRECT, GOFILE, SNAPPY, DDE, PLUGINS):
             self.method.addItem(self.methodLabel(key), key)
         self.method.setAccessibleName(ui("Download über", 'Download method'))
         self.submit = PrimaryPushButton(ui("Downloads vorbereiten", 'Prepare downloads'))
@@ -250,9 +243,7 @@ class Inbox(QScrollArea):
         from app.hafen.clickload import ClickLoad, PORT
         from app.services.port_listener import PortListener
 
-        executable = "python.exe" if sys.platform == "win32" else "bin/python"
-        interpreter = (EXECUTABLE_DIR / "pyload-runtime" / executable).resolve()
-        receiver = ClickLoad(self.packageStore, interpreter, self.clickLoadReceived.emit)
+        receiver = ClickLoad(self.packageStore, containerPython(), self.clickLoadReceived.emit)
         enabled = ConfigItem("ClickLoad", "Enabled", False)
         listener = self._clickLoadListener = PortListener(
             self.runner, receiver.handle, isEnabled=enabled, port=ConfigItem("ClickLoad", "Port", PORT),
@@ -307,6 +298,8 @@ class Inbox(QScrollArea):
     def methodChanged(self, method):
         self.hint.setText({
             DIRECT: ui("Dateilinks, Torrents und Medien mit der Download-Engine öffnen.", 'Open direct files, torrents and media with AnchorLoad’s download engine.'),
+            GOFILE: ui("GoFile-Freigaben werden beim Start mit deinem Premium-API-Token geprüft.",
+                       "GoFile shares are checked with your Premium API token when downloads start."),
             SNAPPY: ui("Unterstützte Hosterlinks mit deinem LinkSnappy-Konto auflösen.", 'Resolve supported hoster links through your LinkSnappy account.'),
             DDE: ui("DDownload-Links mit deinem persönlichen API-Schlüssel laden.", 'Download DDownload links using your API key.'),
             PLUGINS: ui("Die ausgewählten Links an den Linksammler der mitgelieferten JDownloader-Engine geben.", 'Send these links to the bundled JDownloader link grabber.'),
@@ -381,9 +374,8 @@ class Inbox(QScrollArea):
             self.addInput([str(f) for f in files])
             return
         from app.hafen.providers import PyLoadImporter
-        interpreter = EXECUTABLE_DIR / "pyload-runtime" / ("python.exe" if sys.platform == "win32" else "bin/python")
         def read():
-            importer = PyLoadImporter(interpreter)
+            importer = PyLoadImporter(containerPython())
             containers, failures = [], []
             for path in files:
                 try:
@@ -405,6 +397,9 @@ class Inbox(QScrollArea):
     def suggestedMethod(self, urls):
         from app.hafen.providers import DDOWNLOAD_HOSTS, HOSTER_PAGES, hostOf
 
+        urls = list(urls)
+        if urls and all(gofileCode(url) for url in urls):
+            return GOFILE
         hosts = {hostOf(url) for url in urls}
         if not hosts.intersection(HOSTER_PAGES):
             return DIRECT
@@ -423,10 +418,11 @@ class Inbox(QScrollArea):
         if not self.submit.isEnabled():
             QMessageBox.information(self.window(), ui("DLC-Pakete", 'DLC packages'), ui("Ein Auftrag wird gerade vorbereitet.", 'An operation is already in progress.'))
             return
-        methods = [DIRECT, SNAPPY, DDE, PLUGINS]
+        methods = [DIRECT, GOFILE, SNAPPY, DDE, PLUGINS]
         selected = self.method.currentData()
-        if selected in (DIRECT, PLUGINS):
-            selected = self.suggestedMethod(entry.url for entry in entries)
+        suggested = self.suggestedMethod(entry.url for entry in entries)
+        if suggested == GOFILE or selected in (DIRECT, GOFILE, PLUGINS):
+            selected = suggested
         if selected == PLUGINS:
             selected = DIRECT
         method = self.chooseMethod(
@@ -440,8 +436,13 @@ class Inbox(QScrollArea):
         ids_by_url = {}
         for entry in entries:
             ids_by_url.setdefault(entry.url, []).append(entry.entry_id)
-        if method == DIRECT:
-            self.addDirect(list(ids_by_url), ids_by_url)
+        if method in (DIRECT, GOFILE):
+            if method == GOFILE and not all(gofileCode(url) for url in ids_by_url):
+                QMessageBox.information(self.window(), "GoFile", ui("Wähle für diese Auswahl Direktdownload oder nur GoFile-Links.",
+                                                                      "Choose Direct download for this selection or select only GoFile links."))
+                return
+            names = {entry.url: entry.name for entry in entries if gofileCode(entry.url)}
+            self.addDirect(list(ids_by_url), ids_by_url, packageNames=names)
             return
         account = None if method == PLUGINS else self.providerAccount(method)
         if method != PLUGINS and account is None:
@@ -530,7 +531,7 @@ class Inbox(QScrollArea):
         if method == DIRECT:
             suggested = self.suggestedMethod(entries)
             if suggested != DIRECT:
-                methods = [PLUGINS, DDE, SNAPPY, DIRECT]
+                methods = [PLUGINS, GOFILE, DDE, SNAPPY, DIRECT]
                 method = self.chooseMethod(
                     ui("Hosterlinks erkannt", "Hoster links detected"),
                     ui("Wähle, wie AnchorLoad die Dateilinks ermitteln soll.", "Choose how AnchorLoad should resolve these file links."),
@@ -539,7 +540,11 @@ class Inbox(QScrollArea):
                 if not method:
                     return
                 self.method.setCurrentIndex(self.method.findData(method))
-        if method == DIRECT:
+        if method in (DIRECT, GOFILE):
+            if method == GOFILE and not all(gofileCode(url) for url in entries):
+                self.status.setText(ui("Füge gültige GoFile-Freigabelinks ein oder wähle Direktdownload.",
+                                       "Paste valid GoFile share URLs or choose Direct download."))
+                return
             self.addDirect(entries)
             return
         if method == PLUGINS:

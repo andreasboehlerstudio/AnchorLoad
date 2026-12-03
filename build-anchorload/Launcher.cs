@@ -8,8 +8,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("AnchorLoad")]
 [assembly: AssemblyProduct("AnchorLoad")]
 [assembly: AssemblyDescription("AnchorLoad Downloadmanager")]
-[assembly: AssemblyVersion("0.1.2.0")]
-[assembly: AssemblyFileVersion("0.1.2.0")]
+[assembly: AssemblyVersion("0.1.3.0")]
+[assembly: AssemblyFileVersion("0.1.3.0")]
 
 internal static class AnchorLoadLauncher
 {

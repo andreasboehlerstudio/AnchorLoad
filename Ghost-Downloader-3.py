@@ -7,9 +7,7 @@ import traceback
 from typing import TYPE_CHECKING
 
 from app.config.paths import APP_DATA_DIR
-from pathlib import Path
-
-ICON = Path(__file__).resolve().parent / "app" / "hafen" / "hafen.ico"
+from app.config.constants import ANCHORLOAD_ICON as ICON
 
 if TYPE_CHECKING:
     from app.platform.application import Application
@@ -70,7 +68,7 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
     from app.signal_bus import signalBus
     from app.services.port_listener import ListenStatus
     from app.services.update_service import UpdateService
-    from app.startup import loadResources, setupThemeColor, createEngine, loadPacks, checkUpdateAtStartup
+    from app.startup import loadResources, setupThemeColor, createEngine, loadPacks, checkUpdateAtStartup, preparePackServices
 
     def exceptionHook(exceptionType, value, tb):
         _exceptionHook(exceptionType, value, tb)
@@ -119,6 +117,8 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
     from app.platform.windows import emptyWorkingSet
 
     window: MainWindow | None = None
+    shouldRunOobe = not cfg.hasCompletedOobe.value and not isSilent
+    startupPending = sys.platform == "win32" and not shouldRunOobe and not isSilent
 
     def emptyWorkingSetIfIdle():
         if window is None and taskService.runningCount() == 0:
@@ -150,12 +150,16 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
         from app.view.windows.main_window import MainWindow
         window = MainWindow(taskService, featureService, browserService, engine.browserListener, engine.aria2RpcListener,
                             engine.categoryService, speedMeter, coroutineRunner, plan, updateService, afterQueue=afterQueue)
+        if startupPending:
+            window.setStartupReady(False)
         window.destroyed.connect(onWindowDestroyed)
         return window
 
     def show() -> MainWindow:
         if window is None:
-            createWindow().setupPacks()
+            createWindow()
+            if not startupPending:
+                window.setupPacks()
         window.show()
         from app.platform.desktop import raiseWindow
         raiseWindow(window)
@@ -163,7 +167,9 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
 
     def onTaskDraftRequested(tasks, error):
         if window is None:
-            createWindow().setupPacks()
+            createWindow()
+            if not startupPending:
+                window.setupPacks()
         window.addTasks(tasks, error)
 
     def onExtensionUpdated(version):
@@ -175,8 +181,6 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
     browserService.taskDraftRequested.connect(onTaskDraftRequested)
     browserService.extensionUpdated.connect(onExtensionUpdated)
     engine.aria2RpcService.taskDraftRequested.connect(onTaskDraftRequested)
-
-    shouldRunOobe = not cfg.hasCompletedOobe.value and not isSilent
 
     if shouldRunOobe:
         # 首次启动：服务先就绪，主窗口等 OOBE 结束后按最终配置创建
@@ -212,6 +216,8 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
         loadPacks(featureService, coroutineRunner, speedMeter)
         show()
         engine.start()
+    elif startupPending:
+        createWindow().show()
     else:
         from qfluentwidgets import SplashScreen
         createWindow()
@@ -309,7 +315,34 @@ def startApp(application: Application, primaryInstance: PrimaryInstance, isSilen
     from app.cli import Cli
     cli = Cli(taskService, featureService.parse, coroutineRunner.submit,
               open=lambda uris: show().addUrls(uris), activate=show)
-    primaryInstance.start(cli.run)
+    if not startupPending:
+        primaryInstance.start(cli.run)
+        return
+
+    from PySide6.QtCore import QTimer
+
+    startupTimer = QTimer(application, singleShot=True)
+    steps = None
+
+    def loadNextPack():
+        nonlocal steps, startupPending
+        if steps is None:
+            steps = featureService.loadInSteps(preparePackServices(coroutineRunner, speedMeter))
+        try:
+            next(steps)
+        except StopIteration:
+            startupPending = False
+            engine.start()
+            if window is not None:
+                window.setupPacks()
+                window.setStartupReady(True)
+            primaryInstance.start(cli.run)
+        else:
+            startupTimer.start(1)
+
+    startupTimer.timeout.connect(loadNextPack)
+    application.aboutToQuit.connect(startupTimer.stop)
+    startupTimer.start(16)
 
 
 if __name__ == "__main__":

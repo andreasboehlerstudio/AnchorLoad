@@ -1,5 +1,6 @@
 """Use the upstream pyLoad DLC decoder with a bounded HTTPS key request."""
 import base64
+from importlib import import_module
 import json
 import re
 import sys
@@ -75,7 +76,14 @@ def describe_packages(content, parsed):
 
 
 def read_packages(profile, filename):
-    from pyload.plugins.containers.DLC import DLCDecrypter
+    component = Path(__file__).resolve().parents[2] / "components" / "dlc"
+    if component.is_dir():
+        sys.path.insert(0, str(component))
+        from anchorload_dlc_decoder import DLCDecrypter
+    else:
+        # Older Windows packages ship pyLoad's full plugin tree.
+        import_module("pyload.core.utils.web.parse")
+        from pyload.plugins.containers.DLC import DLCDecrypter
 
     parse = DLCDecrypter._parse_packages
     groups = []

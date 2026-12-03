@@ -7,6 +7,7 @@ from loguru import logger
 from PySide6.QtCore import QTimer
 
 from app.hafen.package_store import PackageStore
+from app.hafen.providers import GOFILE
 from app.models.task import TaskStatus
 
 
@@ -92,14 +93,25 @@ class NativePackageTracker:
     def _snapshot(task):
         received = max(0, task.currentSnapshot()[2])
         total = max(0, task.fileSize)
+        status = task.status.name.lower()
+        error = "Der Download ist fehlgeschlagen." if task.status == TaskStatus.FAILED else ""
+        if getattr(task, "providerName", "") == GOFILE:
+            if task.status == TaskStatus.FAILED and task.lastError is not None:
+                # GoFile reports user-facing errors without request URLs or credentials.
+                error = str(task.lastError)
+            elif not task.steps[0].entityOrigin:
+                if task.status in (TaskStatus.PAUSED, TaskStatus.WAITING):
+                    status = "gofile_queued"
+                elif task.status == TaskStatus.RUNNING:
+                    status = "gofile_checking"
         if task.status == TaskStatus.COMPLETED and total:
             received = total
         return {
             "task_id": task.taskId,
-            "status": task.status.name.lower(),
+            "status": status,
             "name": task.name,
             "path": task.outputPath if task.status == TaskStatus.COMPLETED and task.hasOutputFile else "",
             "received": received,
             "total": total,
-            "error": "Der Download ist fehlgeschlagen." if task.status == TaskStatus.FAILED else "",
+            "error": error,
         }

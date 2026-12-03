@@ -10,7 +10,7 @@ from app.signal import Signal
 from loguru import logger
 
 from app.config.cfg import saveLastOutputFolder
-from app.models.task import TaskError, TaskOptions, toTaskError
+from app.models.task import ResourceTaskOptions, TaskError, TaskOptions, toTaskError
 
 if TYPE_CHECKING:
     from app.models.task import Task
@@ -28,6 +28,7 @@ class DraftItem:
     dlcEntryIds: list[str] = field(default_factory=list)
     providerName: str = ""
     transferUrl: str = field(default="", repr=False)
+    preferredName: str = ""
 
 
 class TaskDraft:
@@ -47,6 +48,7 @@ class TaskDraft:
         self._baseOptions: dict[str, Any] = {}
         self._providerLinks: dict[str, tuple[str, str]] = {}
         self._packageEntries: dict[str, list[str]] = {}
+        self._packageNames: dict[str, str] = {}
 
     def setProviderLinks(self, links: dict[str, tuple[str, str]]) -> None:
         self._providerLinks.update(links)
@@ -113,6 +115,7 @@ class TaskDraft:
         bound = {item.url: item.dlcEntryIds for item in previous if item.dlcEntryIds}
         sources = {item.url: (item.providerName, item.transferUrl) for item in previous if item.providerName}
         sources.update(self._providerLinks)
+        knownNames = {item.url: item.preferredName for item in previous if item.preferredName}
         discarded = [key for url, ids in bound.items() if url not in seen for key in ids]
         if discarded:
             self.packageStateChanged.emit(discarded, "cancelled", "")
@@ -132,7 +135,9 @@ class TaskDraft:
             for url in urls[newStart:newEnd]:
                 provider, transfer = sources.get(url, ("", ""))
                 pending = self._packageEntries.pop(url, [])
-                item = DraftItem(url=url, dlcEntryIds=bound.get(url, []) + pending, providerName=provider, transferUrl=transfer)
+                name = self._packageNames.pop(url, knownNames.get(url, ""))
+                item = DraftItem(url=url, dlcEntryIds=bound.get(url, []) + pending, providerName=provider,
+                                 transferUrl=transfer, preferredName=name)
                 if pending:
                     self.packageStateChanged.emit(pending, "prepared", "")
                 self._submit(item)
@@ -146,16 +151,21 @@ class TaskDraft:
             self.parseFailed.emit(url, error)
         self.itemsChanged.emit()
 
-    def attachPackageEntries(self, byUrl: dict[str, list[str]]) -> None:
+    def attachPackageEntries(self, byUrl: dict[str, list[str]], names: dict[str, str] | None = None) -> None:
+        names = names or {}
         changed = []
         for url, entryIds in byUrl.items():
             item = self.itemByUrl(url)
             if item is None:
                 self._packageEntries[url] = list(dict.fromkeys([*self._packageEntries.get(url, []), *entryIds]))
+                if url in names:
+                    self._packageNames[url] = names[url]
                 continue
             wasGrouped = bool(item.dlcEntryIds)
             item.dlcEntryIds = list(dict.fromkeys([*item.dlcEntryIds, *entryIds]))
-            if not wasGrouped or item.error:
+            name = names.get(url, item.preferredName)
+            if not wasGrouped or item.error or name != item.preferredName:
+                item.preferredName = name
                 if item.parseId:
                     self._coroutineRunner.cancel(item.parseId)
                 item.task = None
@@ -186,13 +196,13 @@ class TaskDraft:
 
     def _submit(self, item: DraftItem) -> None:
         item.error = None
+        options = {**self._baseOptions, "url": item.url, "providerName": item.providerName,
+                   "transferUrl": item.transferUrl, "shouldRequireFile": bool(item.dlcEntryIds)}
         try:
+            taskOptions = (ResourceTaskOptions.fromOptions({**options, "name": item.preferredName})
+                           if item.preferredName else TaskOptions.fromOptions(options))
             item.parseId = self._coroutineRunner.submit(
-                self._featureService.parse(
-                    TaskOptions.fromOptions({**self._baseOptions, "url": item.url,
-                                             "providerName": item.providerName, "transferUrl": item.transferUrl,
-                                             "shouldRequireFile": bool(item.dlcEntryIds)})
-                ),
+                self._featureService.parse(taskOptions),
                 done=self._onParsed,
                 failed=self._onParseFailed,
                 item=item,
@@ -272,6 +282,7 @@ class TaskDraft:
         self._items.clear()
         self._providerLinks.clear()
         self._packageEntries.clear()
+        self._packageNames.clear()
         self.itemsCleared.emit()
         self.parsingBusyChanged.emit(self._isParsing())
 

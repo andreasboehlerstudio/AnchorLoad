@@ -10,7 +10,7 @@
   <meta property="og:description" content="DLC packages, direct links and hosting transfers in a portable Windows app.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://andreasboehlerstudio.github.io/AnchorLoad/en/">
-  <meta property="og:image" content="https://andreasboehlerstudio.github.io/AnchorLoad/anchorload/pakete.png">
+  <meta property="og:image" content="https://andreasboehlerstudio.github.io/AnchorLoad/anchorload/queue-open-en.webp">
   <link rel="canonical" href="https://andreasboehlerstudio.github.io/AnchorLoad/en/">
   <link rel="alternate" hreflang="de" href="https://andreasboehlerstudio.github.io/AnchorLoad/">
   <link rel="alternate" hreflang="en" href="https://andreasboehlerstudio.github.io/AnchorLoad/en/">
@@ -26,6 +26,7 @@
       <a class="brand" href="#content" aria-label="AnchorLoad"><img src="../anchorload/AnchorLoad-Logo-Hell.svg" width="207" height="34" alt="AnchorLoad"></a>
       <nav aria-label="Navigation">
         <a href="#einblicke">Inside the app</a>
+        <a href="#startzeit">Performance</a>
         <a href="#funktionen">Features</a>
         <a href="#projekt">Project</a>
       </nav>
@@ -39,13 +40,13 @@
         <div class="hero-copy">
           <p class="eyebrow"><span aria-hidden="true" class="short-rule"></span><span>Download manager for Windows</span></p>
           <h1 id="main-title"><span>Downloads,</span><br><em>organized.</em></h1>
-          <p class="lead">From a single link to a DLC container with hundreds of files. Keep packages, hosting accounts and transfer progress together in AnchorLoad.</p>
+          <p class="lead">From a single link to a DLC container with hundreds of files. Expand packages and see each file’s progress in one queue.</p>
           <div class="hero-actions"><a class="button primary" href="https://github.com/andreasboehlerstudio/AnchorLoad/releases/latest/download/AnchorLoad-Windows-x64.zip"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download for Windows</span></a>
           <a class="source" href="https://github.com/andreasboehlerstudio/AnchorLoad"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/></svg><span>Source code</span></a></div>
-          <p class="download-note">Windows x64 · Portable ZIP · Extract and launch</p>
+          <p class="download-note">v0.1.3 · Windows x64 · Full portable ZIP · 188.4 MiB</p>
           <p class="fork-credit"><span>An open-source fork of </span><a href="https://github.com/XiaoYouChR/Ghost-Downloader-3">Ghost Downloader 3</a>.</p>
         </div>
-        <figure class="hero-product"><a href="#einblicke" aria-label="Explore the package view"><img src="../anchorload/pakete.png" width="1170" height="730" alt="AnchorLoad shows 643 files in two containers with individual package progress."></a></figure>
+        <figure class="hero-product"><a href="#einblicke" aria-label="Explore the queue"><img src="../anchorload/queue-open-en.webp" width="1320" height="770" alt="AnchorLoad queue with an expanded DLC package and per-file status."></a></figure>
       </div>
     </section>
     <section class="gallery" id="einblicke" aria-labelledby="gallery-title">
@@ -54,17 +55,31 @@
           <p class="eyebrow dark-ink">Inside the app</p>
           <h2 id="gallery-title"><span>From link</span><br><em>to file.</em></h2>
           <div class="gallery-controls" role="tablist" aria-label="App views">
-            <button type="button" role="tab" data-tab="eingang" id="tab-eingang" aria-selected="true" aria-controls="app-preview">Inbox</button>
-            <button type="button" role="tab" data-tab="pakete" id="tab-pakete" aria-selected="false" aria-controls="app-preview" tabindex="-1">Packages</button>
-            <button type="button" role="tab" data-tab="downloads" id="tab-downloads" aria-selected="false" aria-controls="app-preview" tabindex="-1">Downloads</button>
+            <button type="button" role="tab" data-tab="pakete" id="tab-pakete" aria-selected="true" aria-controls="app-preview">Package details</button>
+            <button type="button" role="tab" data-tab="downloads" id="tab-downloads" aria-selected="false" aria-controls="app-preview" tabindex="-1">Queue overview</button>
+            <button type="button" role="tab" data-tab="eingang" id="tab-eingang" aria-selected="false" aria-controls="app-preview" tabindex="-1">Inbox</button>
             <button type="button" role="tab" data-tab="aufnahme" id="tab-aufnahme" aria-selected="false" aria-controls="app-preview" tabindex="-1">Audio recording</button>
           </div>
-          <p class="gallery-copy" id="gallery-description">Paste file links or open a DLC file. Choose a download method and manage your hosting accounts in the inbox.</p>
+          <p class="gallery-copy" id="gallery-description">Expand a DLC package to see each file’s status and progress. Select a row to show its details.</p>
         </div>
-        <figure class="preview" id="app-preview" role="tabpanel" aria-labelledby="tab-eingang">
-          <a id="open-preview" href="../anchorload/eingang.png" aria-label="Open full-size screenshot"><img id="preview-image" loading="lazy" src="../anchorload/eingang.png" width="1170" height="730" alt="Inbox with DLC import and hosting account options"></a>
+        <figure class="preview" id="app-preview" role="tabpanel" aria-labelledby="tab-pakete">
+          <a id="open-preview" href="../anchorload/queue-open-en.webp" aria-label="Open full-size screenshot"><img id="preview-image" loading="lazy" src="../anchorload/queue-open-en.webp" width="1320" height="770" alt="AnchorLoad queue with an expanded DLC package and per-file status."></a>
           <figcaption><span class="short-rule"></span><span>Original Windows screenshot with local sample data</span></figcaption>
         </figure>
+      </div>
+    </section>
+    <section class="performance" id="startzeit" aria-labelledby="performance-title">
+      <div class="wrap">
+        <div class="performance-header">
+          <h2 id="performance-title"><span>Faster startup.</span><br><em>Smaller download.</em></h2>
+          <p>AnchorLoad loads the inbox and other supporting features after the queue appears. The full edition still bundles JDownloader, Java, Spytify, N_m3u8DL-RE and FFmpeg.</p>
+        </div>
+        <dl class="benchmarks">
+          <div><dt>Queue visible</dt><dd>1.36 seconds</dd><dd class="benchmark-baseline">Previously 3.38 seconds</dd></div>
+          <div><dt>All startup features ready</dt><dd>1.70 seconds</dd><dd class="benchmark-baseline">Previously 3.76 seconds</dd></div>
+          <div><dt>Full Windows ZIP</dt><dd>188.4 MiB</dd><dd class="benchmark-baseline">Previously 285.6 MiB</dd></div>
+        </dl>
+        <p class="benchmark-method">Startup times are medians of five launches per build on the same Windows PC after setup. The previous timing build was based on v0.1.2 with the new queue. The ZIP comparison uses the published full editions of v0.1.2 and v0.1.3.</p>
       </div>
     </section>
     <section class="features" id="funktionen" aria-labelledby="feature-title">
@@ -72,9 +87,9 @@
         <div><p class="eyebrow dark-ink">Features</p><h2 id="feature-title"><span>Sources and</span><br><em>transfers.</em></h2></div>
         <div class="feature-list">
           <article><h3>Unpack a DLC link list first</h3><p>Open a DLC and review its packages and individual files. Add the chosen files to the queue and start them when you are ready. The DLC importer uses the JDownloader key service.</p></article>
-          <article><h3>Connect hosting accounts</h3><p>Use LinkSnappy or your DDownload API key. The bundled JDownloader engine handles additional hosts through its plug-ins. Availability depends on the provider, account and current plug-in.</p></article>
+          <article><h3>Connect hosting accounts</h3><p>Use LinkSnappy, your DDownload API key or a GoFile Premium token. The bundled JDownloader engine handles additional hosts through its plug-ins. Availability depends on the provider, account and current plug-in.</p></article>
           <article><h3>Verify a download from mirrors</h3><p>Enter direct mirrors and the original file’s SHA-256. If a transfer fails or its checksum differs, AnchorLoad tries the next source. The verified file appears at your destination.</p></article>
-          <article><h3>Manage hosting transfers</h3><p>See native tasks and the hosting queue together. Move selected links from the link grabber into the queue, then start them from the downloads view.</p></article>
+          <article><h3>Manage hosting transfers</h3><p>Find direct downloads and DLC packages in the main queue. The hosting manager lets you select links and manage downloads handled by the JDownloader engine.</p></article>
           <article><h3>Extract completed packages</h3><p>Set an archive password on a package and extract ZIP, RAR and 7z when all its native downloads finish. AnchorLoad reports missing parts and keeps the original archives.</p></article>
           <article><h3>Shut down after the queue</h3><p>On Windows, arm a one-time shutdown after your transfers finish successfully. AnchorLoad waits for any active extraction, then shows a 60-second countdown you can cancel.</p></article>
           <article><h3>Save HLS streams and videos</h3><p>Paste a direct HLS playlist URL to save an on-demand video or record a live stream. The full Windows edition includes N_m3u8DL-RE and FFmpeg. The optional yt-dlp integration handles supported YouTube videos.</p></article>

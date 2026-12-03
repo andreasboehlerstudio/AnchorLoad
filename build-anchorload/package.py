@@ -2,14 +2,21 @@
 
 import argparse
 import os
+import py_compile
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_STORED, ZipFile
 
 
 HERE = Path(__file__).resolve().parent
 IGNORE = shutil.ignore_patterns('__pycache__', '*.pyc', '*.pyo', '.git', '.gitkeep')
+APP_IGNORE = shutil.ignore_patterns('__pycache__', '*.pyc', '*.pyo', '.git', '.gitkeep', '*.ts', '*.qrc')
+STDLIB_OMIT = {'__pycache__', 'site-packages', 'idlelib', 'test', 'tests', 'ensurepip'}
+STDLIB_FOLDERS_ON_DISK = {'tkinter', 'turtledemo', 'venv', 'zoneinfo'}
 
 
 def copy_tree(source, target, ignore=IGNORE):
@@ -20,13 +27,16 @@ def copy_qt(source, target):
     """Keep the Qt modules used by Ghost, and the DLL dependencies named in their PE files."""
     target.mkdir(parents=True, exist_ok=True)
     dlls = {file.name.lower(): file for file in source.glob('*.dll')}
-    qt_modules = ('Core', 'Gui', 'Widgets', 'Network', 'Svg', 'SvgWidgets', 'Xml', 'OpenGL', 'OpenGLWidgets', 'PrintSupport', 'Multimedia', 'MultimediaWidgets')
+    qt_modules = ('Core', 'Gui', 'Widgets', 'Network', 'Svg', 'SvgWidgets', 'Xml')
     files = [source / f'Qt{module}.pyd' for module in qt_modules]
     files += list(source.glob('*.py')) + list(source.glob('*.json'))
-    files += [file for file in dlls.values() if not file.name.lower().startswith('qt6')]
-    for folder in ('support', 'translations'):
-        copy_tree(source / folder, target / folder)
-    for name in ('platforms', 'imageformats', 'iconengines', 'styles', 'tls', 'networkinformation', 'multimedia'):
+    # App media jobs use the FFmpeg tools in components/streaming.
+    mediaDll = re.compile(r'^(?:avcodec|avformat|avutil|swresample|swscale)-\d+\.dll$')
+    files += [file for name, file in dlls.items() if not name.startswith('qt6') and not mediaDll.fullmatch(name)]
+    copy_tree(source / 'support', target / 'support')
+    copy_tree(source / 'translations', target / 'translations',
+              shutil.ignore_patterns('qtwebengine_locales', 'qtwebengine_*.qm', '__pycache__', '*.pyc'))
+    for name in ('platforms', 'imageformats', 'iconengines', 'styles', 'tls', 'networkinformation'):
         files.extend((source / 'plugins' / name).glob('*.dll'))
     seen = set()
     while files:
@@ -45,10 +55,33 @@ def copy_qt(source, target):
                 files.append(dependency)
 
 
+def copy_stdlib(source, target):
+    """Use CPython's Windows stdlib ZIP for import-heavy pure Python modules."""
+    version = f"{sys.version_info.major}{sys.version_info.minor}"
+    archived = set()
+    with TemporaryDirectory(dir=target) as staging:
+        bytecode = Path(staging) / 'module.pyc'
+        with ZipFile(target / f'python{version}.zip', 'w', compression=ZIP_STORED) as archive:
+            for path in sorted(source.rglob('*.py')):
+                relative = path.relative_to(source)
+                if STDLIB_OMIT.intersection(relative.parts) or relative.parts[0] in STDLIB_FOLDERS_ON_DISK:
+                    continue
+                py_compile.compile(str(path), str(bytecode), relative.as_posix(), doraise=True,
+                                   invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+                archive.write(bytecode, relative.with_suffix('.pyc').as_posix())
+                archived.add(relative)
+
+    def omit(folder, names):
+        relative = Path(folder).relative_to(source)
+        return {name for name in names if name in STDLIB_OMIT or name.endswith('.pyc') or relative / name in archived}
+
+    copy_tree(source, target / 'Lib', omit)
+
+
 def copy_runtime(python, venv, target):
     target.mkdir(parents=True, exist_ok=True)
-    for name in ('DLLs', 'Lib'):
-        copy_tree(python / name, target / name, shutil.ignore_patterns('__pycache__', '*.pyc', 'site-packages', 'idlelib', 'test', 'tests', 'ensurepip'))
+    copy_tree(python / 'DLLs', target / 'DLLs')
+    copy_stdlib(python / 'Lib', target)
     for pattern in ('*.dll', 'python.exe', 'pythonw.exe', 'LICENSE*'):
         for path in python.glob(pattern):
             shutil.copy2(path, target)
@@ -62,7 +95,8 @@ def copy_runtime(python, venv, target):
 def package_app(source, project, icon):
     project.mkdir(parents=True, exist_ok=True)
     for directory in ('app', 'features'):
-        copy_tree(source / directory, project / directory)
+        # Translations are loaded from resources.rcc. Keep the editable sources in the source release.
+        copy_tree(source / directory, project / directory, APP_IGNORE)
     for name in ('Ghost-Downloader-3.py', 'LICENSE', 'versions.json'):
         shutil.copy2(source / name, project)
     for name in ('README.md', 'THIRD_PARTY.md', 'ANCHORLOAD.md'):

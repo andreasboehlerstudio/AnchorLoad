@@ -10,12 +10,15 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QFo
 from qfluentwidgets import BodyLabel, CaptionLabel, CheckBox, PrimaryPushButton, PushButton, TitleLabel, TreeWidget
 from app.hafen.package_store import RETRYABLE
 from app.hafen.language import ui
+from app.hafen.providers import GOFILE, gofileCode
 
 
 PAGE_SIZE = 250
 STATE_LABELS = {
     "imported": ("Importiert", "Imported"), "resolving": ("Links werden aufgelöst", "Resolving links"),
     "prepared": ("Vorbereitet", "Prepared"), "waiting": ("Wartet", "Waiting"),
+    "gofile_queued": ("Eingereiht · ungeprüft", "Queued · unchecked"),
+    "gofile_checking": ("GoFile wird geprüft", "Checking GoFile"),
     "running": ("Wird geladen", "Downloading"), "paused": ("Pausiert", "Paused"),
     "completed": ("Fertig", "Complete"), "failed": ("Fehlgeschlagen", "Failed"),
     "handed_off": ("An Linksammler übergeben", "Sent to link grabber"), "cancelled": ("Abgebrochen", "Cancelled"),
@@ -27,6 +30,59 @@ EXTRACTION_LABELS = {
     "completed": ("Entpackt", "Extracted"), "failed": ("Entpackfehler", "Extraction failed"),
     "interrupted": ("Entpacken unterbrochen", "Extraction interrupted"),
 }
+
+
+def configurePackageExtraction(parent, store, package_id):
+    from pywintypes import error as CredentialError
+    from app.hafen.accounts import Accounts
+    from app.hafen.archive_extraction import archive_credential
+
+    extraction = store.extraction_state(package_id)
+    if extraction in {"running", "completed"}:
+        return
+    credential = archive_credential(package_id)
+    accounts = Accounts()
+    try:
+        _, saved = accounts.load(credential) if extraction else ("", "")
+    except (OSError, CredentialError):
+        QMessageBox.warning(parent, "AnchorLoad", ui("Der Passwortspeicher ist nicht verfügbar.", "The password store is unavailable."))
+        return
+
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(ui("Paket entpacken", "Extract package"))
+    form = QFormLayout(dialog)
+    enabled = CheckBox(ui("Nach dem vollständigen Download entpacken", "Extract after all package files finish"), dialog)
+    enabled.setChecked(True)
+    form.addRow(enabled)
+    password = QLineEdit(dialog)
+    password.setEchoMode(QLineEdit.EchoMode.Password)
+    password.setMaxLength(256)
+    password.setText(saved)
+    form.addRow(ui("Archivpasswort", "Archive password"), password)
+    enabled.toggled.connect(password.setEnabled)
+    hint = BodyLabel(ui("Gilt für AnchorLoad-Downloads dieses Pakets. Die Originalarchive bleiben erhalten.",
+                        "Applies to this package’s AnchorLoad downloads. Original archives are kept."), dialog)
+    hint.setWordWrap(True)
+    form.addRow(hint)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel, dialog)
+    buttons.button(QDialogButtonBox.StandardButton.Save).setText(ui("Speichern", "Save"))
+    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(ui("Abbrechen", "Cancel"))
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    form.addRow(buttons)
+    if dialog.exec() == QDialog.DialogCode.Accepted:
+        try:
+            if store.extraction_state(package_id) in {"running", "completed"}:
+                return
+            has_password = bool(password.text())
+            if enabled.isChecked() and has_password:
+                accounts.save(credential, package_id, password.text())
+            elif saved:
+                accounts.remove(credential)
+            store.configure_extraction(package_id, enabled.isChecked(), has_password)
+        except (OSError, CredentialError, DatabaseError):
+            QMessageBox.warning(parent, "AnchorLoad", ui("Die Entpackoption konnte nicht gespeichert werden.",
+                                                       "The extraction setting could not be saved."))
 
 
 def _bytes(value):
@@ -106,14 +162,14 @@ class PackageView(QWidget):
         layout.addLayout(row)
         self.tree = TreeWidget()
         self.tree.setColumnCount(4)
-        self.tree.setHeaderLabels([ui("Container / Paket / Datei", 'Container / Package / File'), ui("Dateien", 'Files'), "Status", ui("Datenmenge", 'Size')])
+        self.tree.setHeaderLabels([ui("Container / Paket / Datei", 'Container / Package / File'), ui("Dateien / Hoster", 'Files / Host'), "Status", ui("Datenmenge", 'Size')])
         header = self.tree.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for column in (1, 2, 3):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Interactive)
         self.tree.setColumnWidth(1, 106)
-        self.tree.setColumnWidth(2, 154)
+        self.tree.setColumnWidth(2, 172)
         self.tree.setColumnWidth(3, 210)
         self.tree.setUniformRowHeights(True)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -236,11 +292,18 @@ class PackageView(QWidget):
         elif item.kind == "package":
             limit = self._limits.get(item.key, PAGE_SIZE)
             files = self.store.files(item.key, failed_only=failed, limit=limit + 1)
-            self._fill(item, "file", (
-                (e.entry_id, (e.name, "", ui(*STATE_LABELS.get(e.status, (e.status, e.status))), _progress(e.received, e.size)),
-                 e.error, e.status in RETRYABLE)
-                for e in files[:limit]
-            ))
+
+            def row(entry):
+                host = GOFILE if gofileCode(entry.url) else ""
+                status = ui(*STATE_LABELS.get(entry.status, (entry.status, entry.status)))
+                detail = entry.error
+                if entry.status == "gofile_queued":
+                    detail = ui("AnchorLoad prüft den Link beim Start mit dem GoFile-Premium-API-Token aus deinen Konten.",
+                                "AnchorLoad checks the link on start using the GoFile Premium API token from your accounts.")
+                return (entry.entry_id, (entry.name, host, status, _progress(entry.received, entry.size)),
+                        detail, entry.status in RETRYABLE)
+
+            self._fill(item, "file", (row(entry) for entry in files[:limit]))
             if len(files) > limit:
                 item.addChild(_Node("more", item.key + ":more"))
 
@@ -263,58 +326,10 @@ class PackageView(QWidget):
         self.details.setVisible(bool(detail))
 
     def _configure_extraction(self):
-        from pywintypes import error as CredentialError
-        from app.hafen.accounts import Accounts
-        from app.hafen.archive_extraction import archive_credential
-
         item = self.tree.currentItem()
-        if item is None or item.kind != "package" or item.extraction in {"running", "completed"}:
-            return
-        package_id = item.key
-        credential = archive_credential(package_id)
-        accounts = Accounts()
-        try:
-            _, saved = accounts.load(credential) if item.extraction else ("", "")
-        except (OSError, CredentialError):
-            QMessageBox.warning(self, "AnchorLoad", ui("Der Passwortspeicher ist nicht verfügbar.", "The password store is unavailable."))
-            return
-
-        dialog = QDialog(self)
-        dialog.setWindowTitle(ui("Paket entpacken", "Extract package"))
-        form = QFormLayout(dialog)
-        enabled = CheckBox(ui("Nach dem vollständigen Download entpacken", "Extract after all package files finish"), dialog)
-        enabled.setChecked(True)
-        form.addRow(enabled)
-        password = QLineEdit(dialog)
-        password.setEchoMode(QLineEdit.EchoMode.Password)
-        password.setMaxLength(256)
-        password.setText(saved)
-        form.addRow(ui("Archivpasswort", "Archive password"), password)
-        enabled.toggled.connect(password.setEnabled)
-        hint = BodyLabel(ui("Gilt für AnchorLoad-Downloads dieses Pakets. Die Originalarchive bleiben erhalten.",
-                            "Applies to this package’s AnchorLoad downloads. Original archives are kept."), dialog)
-        hint.setWordWrap(True)
-        form.addRow(hint)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel, dialog)
-        buttons.button(QDialogButtonBox.StandardButton.Save).setText(ui("Speichern", "Save"))
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(ui("Abbrechen", "Cancel"))
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        form.addRow(buttons)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            try:
-                if self.store.extraction_state(package_id) in {"running", "completed"}:
-                    return
-                has_password = bool(password.text())
-                if enabled.isChecked() and has_password:
-                    accounts.save(credential, package_id, password.text())
-                elif saved:
-                    accounts.remove(credential)
-                self.store.configure_extraction(package_id, enabled.isChecked(), has_password)
-                self.refresh()
-            except (OSError, CredentialError, DatabaseError):
-                QMessageBox.warning(self, "AnchorLoad", ui("Die Entpackoption konnte nicht gespeichert werden.",
-                                                           "The extraction setting could not be saved."))
+        if item is not None and item.kind == "package":
+            configurePackageExtraction(self, self.store, item.key)
+            self.refresh()
 
     def _prepare(self):
         entries = {}

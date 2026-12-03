@@ -10,7 +10,7 @@
   <meta property="og:description" content="DLC-Container, Direktlinks und Hoster-Downloads in einer portablen Windows-App.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://andreasboehlerstudio.github.io/AnchorLoad/">
-  <meta property="og:image" content="https://andreasboehlerstudio.github.io/AnchorLoad/anchorload/pakete.png">
+  <meta property="og:image" content="https://andreasboehlerstudio.github.io/AnchorLoad/anchorload/queue-open-de.webp">
   <link rel="canonical" href="https://andreasboehlerstudio.github.io/AnchorLoad/">
   <link rel="alternate" hreflang="de" href="https://andreasboehlerstudio.github.io/AnchorLoad/">
   <link rel="alternate" hreflang="en" href="https://andreasboehlerstudio.github.io/AnchorLoad/en/">
@@ -26,6 +26,7 @@
       <a class="brand" href="#content" aria-label="AnchorLoad"><img src="./anchorload/AnchorLoad-Logo-Hell.svg" width="207" height="34" alt="AnchorLoad"></a>
       <nav aria-label="Navigation">
         <a href="#einblicke" data-en="Inside the app">Einblicke</a>
+        <a href="#startzeit" data-en="Performance">Messwerte</a>
         <a href="#funktionen" data-en="Features">Funktionen</a>
         <a href="#projekt" data-en="Project">Projekt</a>
       </nav>
@@ -39,13 +40,13 @@
         <div class="hero-copy">
           <p class="eyebrow"><span aria-hidden="true" class="short-rule"></span><span data-en="Download manager for Windows">Downloadmanager für Windows</span></p>
           <h1 id="main-title"><span data-en="Downloads,">Downloads</span><br><em data-en="organized.">im Paket.</em></h1>
-          <p class="lead" data-en="From a single link to a DLC container with hundreds of files. Keep packages, hosting accounts and transfer progress together in AnchorLoad.">Vom einzelnen Link bis zum DLC-Container mit Hunderten Dateien. AnchorLoad bündelt Pakete, Hoster-Konten und Fortschritt in einer App.</p>
+          <p class="lead" data-en="From a single link to a DLC container with hundreds of files. Expand packages and see each file’s progress in one queue.">Vom einzelnen Link bis zum DLC-Container mit Hunderten Dateien. Klappe Pakete auf und sieh den Fortschritt jeder Datei in einer Warteschlange.</p>
           <div class="hero-actions"><a class="button primary" href="https://github.com/andreasboehlerstudio/AnchorLoad/releases/latest/download/AnchorLoad-Windows-x64.zip"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-en="Download for Windows">Für Windows laden</span></a>
           <a class="source" href="https://github.com/andreasboehlerstudio/AnchorLoad"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/></svg><span data-en="Source code">Quellcode</span></a></div>
-          <p class="download-note" data-en="Windows x64 · Portable ZIP · Extract and launch">Windows x64 · Portables ZIP · Entpacken und starten</p>
+          <p class="download-note" data-en="v0.1.3 · Windows x64 · Full portable ZIP · 188.4 MiB">v0.1.3 · Windows x64 · Portable Vollversion · 188,4 MiB</p>
           <p class="fork-credit"><span data-en="An open-source fork of ">Ein Open-Source-Fork von </span><a href="https://github.com/XiaoYouChR/Ghost-Downloader-3">Ghost Downloader 3</a>.</p>
         </div>
-        <figure class="hero-product"><a href="#einblicke" aria-label="Paketansicht ansehen" data-en-label="Explore the package view"><img src="./anchorload/pakete.png" width="1170" height="730" alt="AnchorLoad zeigt 643 Dateien in zwei Containern mit einzelnen Paketfortschritten." data-en-alt="AnchorLoad shows 643 files in two containers with individual package progress."></a></figure>
+        <figure class="hero-product"><a href="#einblicke" aria-label="Warteschlange ansehen" data-en-label="Explore the queue"><img src="./anchorload/queue-open-de.webp" width="1320" height="770" alt="AnchorLoad-Warteschlange mit aufgeklapptem DLC-Paket und Status pro Datei." data-en-alt="AnchorLoad queue with an expanded DLC package and per-file status."></a></figure>
       </div>
     </section>
     <section class="gallery" id="einblicke" aria-labelledby="gallery-title">
@@ -54,17 +55,31 @@
           <p class="eyebrow dark-ink" data-en="Inside the app">Einblick in die App</p>
           <h2 id="gallery-title"><span data-en="From link">Vom Link</span><br><em data-en="to file.">zur Datei.</em></h2>
           <div class="gallery-controls" role="tablist" aria-label="Programmfenster" data-en-label="App views">
-            <button type="button" role="tab" data-tab="eingang" id="tab-eingang" aria-selected="true" aria-controls="app-preview" data-en="Inbox">Eingang</button>
-            <button type="button" role="tab" data-tab="pakete" id="tab-pakete" aria-selected="false" aria-controls="app-preview" tabindex="-1" data-en="Packages">Pakete</button>
-            <button type="button" role="tab" data-tab="downloads" id="tab-downloads" aria-selected="false" aria-controls="app-preview" tabindex="-1">Downloads</button>
+            <button type="button" role="tab" data-tab="pakete" id="tab-pakete" aria-selected="true" aria-controls="app-preview" data-en="Package details">Paketdetails</button>
+            <button type="button" role="tab" data-tab="downloads" id="tab-downloads" aria-selected="false" aria-controls="app-preview" tabindex="-1" data-en="Queue overview">Übersicht</button>
+            <button type="button" role="tab" data-tab="eingang" id="tab-eingang" aria-selected="false" aria-controls="app-preview" tabindex="-1" data-en="Inbox">Eingang</button>
             <button type="button" role="tab" data-tab="aufnahme" id="tab-aufnahme" aria-selected="false" aria-controls="app-preview" tabindex="-1" data-en="Audio recording">Musikaufnahme</button>
           </div>
-          <p class="gallery-copy" id="gallery-description">Füge Dateilinks ein oder öffne eine DLC-Datei. Im Eingang wählst du den Downloadweg und verwaltest deine Hoster-Konten.</p>
+          <p class="gallery-copy" id="gallery-description" data-en="Expand a DLC package to see each file’s status and progress. Select a row to show its details.">Klappe ein DLC-Paket auf, um Status und Fortschritt pro Datei zu sehen. Wähle eine Zeile aus, um die Details zu öffnen.</p>
         </div>
-        <figure class="preview" id="app-preview" role="tabpanel" aria-labelledby="tab-eingang">
-          <a id="open-preview" href="./anchorload/eingang.png" aria-label="Originalbild öffnen" data-en-label="Open full-size screenshot"><img id="preview-image" loading="lazy" src="./anchorload/eingang.png" width="1170" height="730" alt="Link-Eingang mit DLC-Import und Auswahl des Downloadwegs"></a>
+        <figure class="preview" id="app-preview" role="tabpanel" aria-labelledby="tab-pakete">
+          <a id="open-preview" href="./anchorload/queue-open-de.webp" aria-label="Originalbild öffnen" data-en-label="Open full-size screenshot"><img id="preview-image" loading="lazy" src="./anchorload/queue-open-de.webp" width="1320" height="770" alt="AnchorLoad-Warteschlange mit aufgeklapptem DLC-Paket und Status pro Datei." data-en-alt="AnchorLoad queue with an expanded DLC package and per-file status."></a>
           <figcaption><span class="short-rule"></span><span data-en="Original Windows screenshot with local sample data">Originalaufnahme unter Windows mit lokalen Beispieldaten</span></figcaption>
         </figure>
+      </div>
+    </section>
+    <section class="performance" id="startzeit" aria-labelledby="performance-title">
+      <div class="wrap">
+        <div class="performance-header">
+          <h2 id="performance-title"><span data-en="Faster startup.">Kürzere Startzeit.</span><br><em data-en="Smaller download.">Kleineres Paket.</em></h2>
+          <p data-en="AnchorLoad loads the inbox and other supporting features after the queue appears. The full edition still bundles JDownloader, Java, Spytify, N_m3u8DL-RE and FFmpeg.">AnchorLoad lädt den Eingang und weitere Hilfsfunktionen, sobald die Warteschlange sichtbar ist. Die Vollversion bringt JDownloader, Java, Spytify, N_m3u8DL-RE und FFmpeg mit.</p>
+        </div>
+        <dl class="benchmarks">
+          <div><dt data-en="Queue visible">Warteschlange sichtbar</dt><dd data-en="1.36 seconds">1,36 Sekunden</dd><dd class="benchmark-baseline" data-en="Previously 3.38 seconds">Vorher 3,38 Sekunden</dd></div>
+          <div><dt data-en="All startup features ready">Startfunktionen bereit</dt><dd data-en="1.70 seconds">1,70 Sekunden</dd><dd class="benchmark-baseline" data-en="Previously 3.76 seconds">Vorher 3,76 Sekunden</dd></div>
+          <div><dt data-en="Full Windows ZIP">Windows-Vollversion als ZIP</dt><dd data-en="188.4 MiB">188,4 MiB</dd><dd class="benchmark-baseline" data-en="Previously 285.6 MiB">Vorher 285,6 MiB</dd></div>
+        </dl>
+        <p class="benchmark-method" data-en="Startup times are medians of five launches per build on the same Windows PC after setup. The previous timing build was based on v0.1.2 with the new queue. The ZIP comparison uses the published full editions of v0.1.2 and v0.1.3.">Die Startzeiten sind Mediane aus je fünf Starts auf demselben Windows-PC nach abgeschlossener Einrichtung. Der ältere Testbuild basierte auf v0.1.2 mit der neuen Warteschlange. Die ZIP-Größen stammen aus den veröffentlichten Vollversionen v0.1.2 und v0.1.3.</p>
       </div>
     </section>
     <section class="features" id="funktionen" aria-labelledby="feature-title">
@@ -72,9 +87,9 @@
         <div><p class="eyebrow dark-ink" data-en="Features">Funktionen</p><h2 id="feature-title"><span data-en="Sources and">Quellen und</span><br><em data-en="transfers.">Transfers.</em></h2></div>
         <div class="feature-list">
           <article><h3 data-en="Unpack a DLC link list first">DLC-Paket zuerst ansehen</h3><p data-en="Open a DLC and review its packages and individual files. Add the chosen files to the queue and start them when you are ready. The DLC importer uses the JDownloader key service.">Öffne eine DLC und prüfe ihre Pakete und einzelnen Dateien. Hänge die Auswahl in die Warteschlange und starte sie bei Bedarf. Der DLC-Importer nutzt den JDownloader-Schlüsseldienst.</p></article>
-          <article><h3 data-en="Connect hosting accounts">Hoster-Konten verbinden</h3><p data-en="Use LinkSnappy or your DDownload API key. The bundled JDownloader engine handles additional hosts through its plug-ins. Availability depends on the provider, account and current plug-in.">Nutze LinkSnappy oder deinen DDownload-API-Schlüssel. Die mitgelieferte JDownloader-Engine bindet weitere Hoster über Plug-ins ein. Die Verfügbarkeit hängt von Dienst, Konto und Plug-in ab.</p></article>
+          <article><h3 data-en="Connect hosting accounts">Hoster-Konten verbinden</h3><p data-en="Use LinkSnappy, your DDownload API key or a GoFile Premium token. The bundled JDownloader engine handles additional hosts through its plug-ins. Availability depends on the provider, account and current plug-in.">Nutze LinkSnappy, deinen DDownload-API-Schlüssel oder ein GoFile-Premium-Token. Die mitgelieferte JDownloader-Engine bindet weitere Hoster über Plug-ins ein. Die Verfügbarkeit hängt von Dienst, Konto und Plug-in ab.</p></article>
           <article><h3 data-en="Verify a download from mirrors">Spiegel-Downloads prüfen</h3><p data-en="Enter direct mirrors and the original file’s SHA-256. If a transfer fails or its checksum differs, AnchorLoad tries the next source. The verified file appears at your destination.">Hinterlege direkte Spiegel-URLs und den SHA-256 der Originaldatei. Bei einem Fehler oder abweichender Prüfsumme versucht AnchorLoad die nächste Quelle. Die geprüfte Datei landet am gewählten Ziel.</p></article>
-          <article><h3 data-en="Manage hosting transfers">Hoster-Aufträge steuern</h3><p data-en="See native tasks and the hosting queue together. Move selected links from the link grabber into the queue, then start them from the downloads view.">Die Downloadansicht zeigt native Aufgaben und die Hoster-Warteschlange. Übernimm ausgewählte Aufträge aus dem Linksammler in die Warteschlange und starte sie anschließend in der Downloadansicht.</p></article>
+          <article><h3 data-en="Manage hosting transfers">Hoster-Aufträge steuern</h3><p data-en="Find direct downloads and DLC packages in the main queue. The hosting manager lets you select links and manage downloads handled by the JDownloader engine.">Direktdownloads und DLC-Pakete findest du in der Hauptwarteschlange. Im Hoster-Manager kannst du Links auswählen und Downloads verwalten, die über die JDownloader-Engine laufen.</p></article>
           <article><h3 data-en="Extract completed packages">Fertige Pakete entpacken</h3><p data-en="Set an archive password on a package and extract ZIP, RAR and 7z when all its native downloads finish. AnchorLoad reports missing parts and keeps the original archives.">Hinterlege ein Archivpasswort und entpacke ZIP, RAR und 7z, sobald alle AnchorLoad-Downloads des Pakets fertig sind. Fehlende Teile werden gemeldet. Die Originalarchive bleiben erhalten.</p></article>
           <article><h3 data-en="Shut down after the queue">Nach Downloads herunterfahren</h3><p data-en="On Windows, arm a one-time shutdown after your transfers finish successfully. AnchorLoad waits for any active extraction, then shows a 60-second countdown you can cancel.">Aktiviere unter Windows das einmalige Herunterfahren nach erfolgreichem Abschluss der laufenden Downloads. AnchorLoad wartet auf laufende Entpackvorgänge und zeigt dann einen abbrechbaren 60-Sekunden-Countdown.</p></article>
           <article><h3 data-en="Save HLS streams and videos">HLS-Streams und Videos speichern</h3><p data-en="Paste a direct HLS playlist URL to save an on-demand video or record a live stream. The full Windows edition includes N_m3u8DL-RE and FFmpeg. The optional yt-dlp integration handles supported YouTube videos.">Füge einen direkten HLS-Playlist-Link ein, um ein Video zu laden oder einen Livestream aufzuzeichnen. N_m3u8DL-RE und FFmpeg sind in der Windows-Vollversion enthalten. Die optionale yt-dlp-Integration unterstützt YouTube-Videos.</p></article>

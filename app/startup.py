@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.engine import Engine
+    from app.models.pack import PackServices
     from app.platform.application import Application
     from app.services.coroutine_runner import CoroutineRunner
     from app.services.feature_service import FeatureService
@@ -80,18 +81,21 @@ def createEngine(application: Application) -> Engine:
                   deleteRecoverably)
 
 
-def loadPacks(featureService: FeatureService, coroutineRunner: CoroutineRunner, speedMeter: SpeedMeter) -> None:
+def preparePackServices(coroutineRunner: CoroutineRunner, speedMeter: SpeedMeter) -> PackServices:
     from app.models.pack import PackServices
     from app.config.paths import FEATURES_DIR, SEED_FEATURES_DIR
     from app.loader import seedPacks
 
     seedPacks(SEED_FEATURES_DIR, FEATURES_DIR)
 
-    services = PackServices(
+    return PackServices(
         coroutineRunner=coroutineRunner,
         speedMeter=speedMeter,
     )
-    featureService.load(services)
+
+
+def loadPacks(featureService: FeatureService, coroutineRunner: CoroutineRunner, speedMeter: SpeedMeter) -> None:
+    featureService.load(preparePackServices(coroutineRunner, speedMeter))
 
 
 def checkUpdateAtStartup(updateService: UpdateService) -> None:

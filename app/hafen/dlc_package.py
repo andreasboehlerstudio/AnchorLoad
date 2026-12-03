@@ -1,6 +1,20 @@
 """Ordered package and file descriptions for a single imported DLC container."""
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
+
+
+def localContainer(value):
+    from PySide6.QtCore import QUrl
+
+    uri = QUrl(value)
+    if uri.isLocalFile():
+        path = Path(uri.toLocalFile())
+    elif "://" not in value:
+        path = Path(value)
+    else:
+        return None
+    return path if path.suffix.casefold() == ".dlc" else None
 
 
 @dataclass(slots=True)

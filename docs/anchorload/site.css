@@ -74,8 +74,18 @@ h2 { font-size: clamp(3rem,4.5vw,5.2rem); line-height: 1.02; letter-spacing: -.0
 .preview a { display: block; border: 1px solid #aeb9b9; border-radius: .44rem; overflow: hidden; box-shadow: 0 .6rem 1.7rem #17353b18; }
 figcaption { display: flex; align-items: center; gap: .65rem; margin-top: .85rem; font-size: .8rem; color: #516366; line-height: 1.45; }
 figcaption .short-rule { width: 1.1rem; flex-basis: 1.1rem; }
+.performance { background: #e5eae2; padding-block: clamp(3rem,6vw,5.4rem); }
+.performance-header { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: clamp(1.25rem,5vw,5rem); }
+.performance-header p, .benchmark-method { color: var(--body); line-height: 1.6; }
+.performance-header p { max-width: 34rem; font-size: 1.04rem; }
+.benchmarks { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(1rem,3vw,2.7rem); margin: 2.5rem 0 1.4rem; }
+.benchmarks > div { border-top: 1px solid #9cadab; padding-top: .9rem; }
+.benchmarks dt { min-height: 2.6em; color: var(--body); font-weight: 650; }
+.benchmarks dd { margin: 0; color: #235d55; font-size: clamp(1.5rem,3vw,2.65rem); letter-spacing: -.035em; font-weight: 700; }
+.benchmarks .benchmark-baseline { margin-top: .25rem; color: var(--body); font-size: .92rem; font-weight: 400; letter-spacing: normal; }
+.benchmark-method { max-width: 64rem; font-size: .9rem; }
 .features { padding-bottom: 6rem; }
-.feature-layout { border-top: 1px solid var(--line); padding-top: 4.4rem; display: grid; grid-template-columns: minmax(12rem,.59fr) minmax(0,1.41fr); gap: clamp(2.5rem,6vw,6.5rem); }
+.feature-layout { padding-top: 4.4rem; display: grid; grid-template-columns: minmax(12rem,.59fr) minmax(0,1.41fr); gap: clamp(2.5rem,6vw,6.5rem); }
 .feature-list article { display: grid; grid-template-columns: minmax(10rem,.8fr) minmax(0,1.2fr); gap: 1.5rem; padding: 1.4rem 0; border-top: 1px solid var(--line); }
 .feature-list article:first-child { padding-top: .3rem; border-top: 0; }
 h3 { font-size: 1.37rem; line-height: 1.27; letter-spacing: -.03em; }
@@ -127,6 +137,8 @@ footer { background: var(--midnight); color: var(--ivory); }
   .versions-inner { align-items: start; flex-direction: column; gap: .75rem; }
 }
 @media (max-width: 555px) {
+  .performance-header, .benchmarks { grid-template-columns: 1fr; }
+  .benchmarks dt { min-height: 0; }
   .masthead-inner { justify-content: space-between; flex-wrap: wrap; column-gap: .5rem; row-gap: 0; padding-block: .4rem; }
   .masthead nav { order: 3; margin-left: 0; width: 100%; gap: clamp(.85rem, 3.5vw, 1.4rem); flex-wrap: wrap; }
   .masthead nav a { min-height: 2.5rem; display: inline-flex; align-items: center; }

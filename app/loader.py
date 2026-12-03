@@ -42,12 +42,16 @@ def seedPacks(seedDir: Path, targetDir: Path) -> None:
 
 
 def loadPacks(featuresDir: Path, services: PackServices | None = None) -> list[FeaturePack]:
+    return [pack for pack in iterPacks(featuresDir, services) if pack is not None]
+
+
+def iterPacks(featuresDir: Path, services: PackServices | None = None):
     from app.config.constants import VERSION
     from app.update import parseVersion
 
     if not featuresDir.exists():
         logger.warning("features 目录不存在: {}", featuresDir)
-        return []
+        return
 
     appVersion = parseVersion(VERSION)
 
@@ -64,8 +68,8 @@ def loadPacks(featuresDir: Path, services: PackServices | None = None) -> list[F
                 continue
         manifests.append(m)
 
-    ordered = orderedByDependency(manifests)
-    return [pack for m in ordered if (pack := loadManifest(m, services)) is not None]
+    for manifest in orderedByDependency(manifests):
+        yield loadManifest(manifest, services)
 
 
 def orderedByDependency(manifests: list[PackManifest]) -> list[PackManifest]:

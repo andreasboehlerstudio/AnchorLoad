@@ -11,7 +11,7 @@ from app.config.cfg import cfg
 from app.config.paths import FEATURES_DIR
 from app.models.task import TaskError, TaskOptions, toHost, toScheme
 from app.platform import file_association
-from app.loader import loadPacks
+from app.loader import iterPacks, loadPacks
 from app.models.pack import PackConfig
 
 if TYPE_CHECKING:
@@ -57,7 +57,17 @@ class FeatureService:
         return self._packs
 
     def load(self, services: PackServices | None = None) -> None:
-        packs = loadPacks(FEATURES_DIR, services)
+        self._registerPacks(loadPacks(FEATURES_DIR, services))
+
+    def loadInSteps(self, services: PackServices):
+        packs = []
+        for pack in iterPacks(FEATURES_DIR, services):
+            if pack is not None:
+                packs.append(pack)
+            yield
+        self._registerPacks(packs)
+
+    def _registerPacks(self, packs: list[FeaturePack]) -> None:
         # 先读配置再连接关联开关，读取时开关的变化不会触发注册
         PackConfig.load()
         for pack in packs:
@@ -107,6 +117,10 @@ class FeatureService:
             return await self._parse(options)
 
     async def _parse(self, options: TaskOptions) -> Task:
+        from app.hafen.providers import GOFILE, gofileCode
+        if options.providerName == GOFILE or (not options.providerName and gofileCode(options.url)):
+            from app.hafen.renewal import build_gofile_task
+            return build_gofile_task(options)
         if options.providerName:
             from app.hafen.renewal import parse_provider_task
             return await parse_provider_task(options)

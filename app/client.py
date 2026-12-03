@@ -102,6 +102,7 @@ def buildClient(
     timeout: int | None = None,
     readTimeout: int | None = None,
     shouldVerifySsl: bool | None = None,
+    shouldFollowRedirects: bool = True,
 ) -> Client:
     resolved = toEmulation("") if emulation is ... else emulation
     if shouldVerifySsl is None:
@@ -109,7 +110,7 @@ def buildClient(
     # wreq 内置的根证书跟着 wreq 发版才更新，eMudhra 私钥泄露（2026-10）时还信任被吊销的中间证书
     config: ClientConfig = {
         "tls_verify": Path(certifi.where()) if shouldVerifySsl else False,
-        "redirect": Policy.limited(10),
+        "redirect": Policy.limited(10) if shouldFollowRedirects else Policy.none(),
     }
     if cfg.shouldUseSystemDns.value:
         config["dns_options"] = DnsOptions(system_dns=True)

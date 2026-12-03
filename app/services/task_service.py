@@ -90,7 +90,7 @@ class TaskStore:
         self._setPlaceholders(task)
         return AddResult(replacedTasks, isOverwriteFailed)
 
-    def updatePlaceholders(self, task: Task) -> None:
+    def updatePlaceholders(self, task: Task, *, shouldMoveExisting: bool = True) -> None:
         placeholders = self._placeholders[task.taskId]
         if task.placeholderPaths == placeholders.paths:
             return
@@ -105,7 +105,7 @@ class TaskStore:
             task.setName(placeholders.name)
             raise
         newPaths = task.placeholderPaths
-        if (task.outputFolder, task.name) != (placeholders.outputFolder, placeholders.name):
+        if shouldMoveExisting and (task.outputFolder, task.name) != (placeholders.outputFolder, placeholders.name):
             oldPaths = task.placeholderPathsAt(placeholders.outputFolder, placeholders.name)
             for oldPath, newPath in zip(oldPaths, newPaths):
                 if oldPath not in placeholders.paths:
@@ -602,8 +602,9 @@ class TaskService:
         self._pump()
 
     def _dispatch(self, task: Task) -> None:
-
         task.setStatus(TaskStatus.RUNNING)
+        if getattr(task, "needsRemoteName", False):
+            task.claimRemoteName = lambda name: self._claimRemoteName(task, name)
         workId = self._coroutineRunner.submit(
             task.run(self._speedMeter.addSpeed, self._speedMeter.waitForSpeedLimit),
             done=lambda _: self._onRunDone(task),
@@ -611,6 +612,34 @@ class TaskService:
         )
         self._queue.run(task.taskId, workId)
         self.taskStarted.emit(task)
+
+    async def _claimRemoteName(self, task: Task, name: str) -> None:
+        loop = asyncio.get_running_loop()
+        result = loop.create_future()
+
+        def finish(error):
+            if not result.done():
+                if error is None:
+                    result.set_result(None)
+                else:
+                    result.set_exception(error)
+
+        def reserve():
+            if self.taskById(task.taskId) is not task or not self._queue.isRunning(task.taskId):
+                loop.call_soon_threadsafe(result.cancel)
+                return
+            try:
+                task.setName(name)
+                self._store.updatePlaceholders(task, shouldMoveExisting=False)
+                self.flush()
+            except Exception:
+                error = TaskError("Der Dateiname konnte im Zielordner nicht reserviert werden.")
+            else:
+                error = None
+            loop.call_soon_threadsafe(finish, error)
+
+        self._coroutineRunner.post(reserve)
+        await result
 
     def _seed(self, task: Task, isManual: bool = False) -> None:
         task.isSeeding = True
